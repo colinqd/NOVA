@@ -40,7 +40,7 @@ RETURNING id::text
 `, "rate-limit-"+suffix).Scan(&organizationID); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `
+	if err := ownerPool.QueryRow(ctx, `
 INSERT INTO users (email, status)
 VALUES ($1, 'active')
 RETURNING id::text
@@ -91,7 +91,7 @@ RETURNING id::text
 	}
 
 	var count int
-	if err := pool.QueryRow(ctx, `
+	if err := ownerPool.QueryRow(ctx, `
 SELECT request_count
 FROM api_rate_limit_buckets
 WHERE organization_id = $1 AND user_id = $2 AND operation = 'device_enrollment_challenge'
