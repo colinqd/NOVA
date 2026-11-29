@@ -201,11 +201,11 @@ func (s *Service) CreateChallenge(ctx context.Context, principal Principal, csrD
 	if !sameChallengeBinding(stored, principal, s.audience, spkiDER, spkiHash, csrHash) || stored.ExpiresAtUnixMS <= uint64(now.UnixMilli()) {
 		return ChallengeResponse{}, ErrEnrollmentRejected
 	}
-	transcript, err := buildTranscript(stored)
+	storedTranscript, err := buildTranscript(stored)
 	if err != nil {
 		return ChallengeResponse{}, ErrEnrollmentRejected
 	}
-	encoded, err := transcript.MarshalBinary()
+	encoded, err := storedTranscript.MarshalBinary()
 	if err != nil {
 		return ChallengeResponse{}, ErrEnrollmentRejected
 	}
