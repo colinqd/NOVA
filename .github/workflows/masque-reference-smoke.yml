@@ -38,5 +38,5 @@ jobs:
         run: go mod tidy
       - name: Compile reference packages
         run: go test ./...
-      - name: Show generated module checksums for lockfile review
-        run: cat go.sum
+      - name: Inspect resulting module manifest
+        run: cat go.mod
