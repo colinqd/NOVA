@@ -13,8 +13,8 @@ import (
 
 type fakeVerifier struct {
 	identity VerifiedIdentity
-	err error
-	token string
+	err      error
+	token    string
 }
 
 func (f *fakeVerifier) VerifyAccessToken(_ context.Context, token string) (VerifiedIdentity, error) {
@@ -23,12 +23,12 @@ func (f *fakeVerifier) VerifyAccessToken(_ context.Context, token string) (Verif
 }
 
 type fakeResolver struct {
-	principal service.Principal
-	err error
-	issuer string
-	subject string
+	principal      service.Principal
+	err            error
+	issuer         string
+	subject        string
 	organizationID string
-	calls int
+	calls          int
 }
 
 func (f *fakeResolver) ResolvePrincipal(_ context.Context, issuer, subject, organizationID string) (service.Principal, error) {
@@ -43,7 +43,7 @@ func TestMiddlewareAttachesPrincipalFromVerifiedIdentity(t *testing.T) {
 	orgID := "11111111-1111-4111-8111-111111111111"
 	userID := "22222222-2222-4222-8222-222222222222"
 	verifier := &fakeVerifier{identity: VerifiedIdentity{
-		Issuer: "https://idp.example.test/",
+		Issuer:  "https://idp.example.test/",
 		Subject: "opaque-subject-123",
 	}}
 	resolver := &fakeResolver{principal: service.Principal{OrganizationID: orgID, UserID: userID}}

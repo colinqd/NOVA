@@ -18,8 +18,8 @@ import (
 const (
 	challengeOperation  = "challenges"
 	completionOperation = "completions"
-	maxRequestBytes = 24 * 1024
-	maxProofBytes   = 128
+	maxRequestBytes     = 24 * 1024
+	maxProofBytes       = 128
 )
 
 var ErrInvalidHandlerConfig = errors.New("invalid enrollment HTTP handler configuration")

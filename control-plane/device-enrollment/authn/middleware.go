@@ -16,7 +16,7 @@ import (
 const maxBearerTokenLength = 8192
 
 var (
-	ErrInvalidMiddlewareConfig = errors.New("invalid enrollment authentication middleware configuration")
+	ErrInvalidMiddlewareConfig  = errors.New("invalid enrollment authentication middleware configuration")
 	ErrTokenVerifierUnavailable = errors.New("access token verifier temporarily unavailable")
 )
 
