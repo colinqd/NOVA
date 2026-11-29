@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/x509"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/colinqd/NOVA/control-plane/device-enrollment/service"
+	"github.com/colinqd/NOVA/control-plane/device-enrollment/worker"
 	"github.com/colinqd/NOVA/control-plane/device-enrollment/worker"
 )
 
@@ -102,7 +104,7 @@ WHERE c.challenge_id = $1
 
 func (s *PostgresStore) MarkRetryable(ctx context.Context, jobID service.ID, workerID, errorCode string, delay time.Duration) error {
 	if jobID == (service.ID{}) || len(workerID) == 0 || len(workerID) > 128 ||
-		len(errorCode) == 0 || len(errorCode) > 128 || delay <= 0 || delay > 24*time.Hour {
+		len(errorCode) == 0 || len(errorCode) > 128 || delay.Milliseconds() < 1 || delay > 24*time.Hour {
 		return errors.New("invalid retry update")
 	}
 	tag, err := s.pool.Exec(ctx, \`
@@ -159,7 +161,7 @@ func (s *PostgresStore) CompleteIssuance(ctx context.Context, jobID service.ID, 
 	}
 	cert, err := x509.ParseCertificate(record.DER)
 	if err != nil || cert.SerialNumber == nil ||
-		cert.SerialNumber.String() != record.SerialNumber ||
+		cert.SerialNumber.String() != record.SerialNumber || cert.SerialNumber.Sign() <= 0 || cert.SerialNumber.BitLen() > 159 ||
 		!cert.NotBefore.Equal(record.NotBefore) || !cert.NotAfter.Equal(record.NotAfter) {
 		return errors.New("certificate completion record does not match DER")
 	}
@@ -217,7 +219,7 @@ FOR UPDATE OF c, d, k
 	var persistedSPKIHash [32]byte
 	copy(persistedSPKIHash[:], spkiHash)
 	if len(spkiHash) != 32 || sha256.Sum256(spkiDER) != persistedSPKIHash ||
-		string(cert.RawSubjectPublicKeyInfo) != string(spkiDER) {
+		!bytes.Equal(cert.RawSubjectPublicKeyInfo, spkiDER) {
 		return errors.New("certificate public key does not match persisted device key")
 	}
 
