@@ -15,7 +15,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/colinqd/NOVA/control-plane/device-enrollment/protocol"
+	protocol "github.com/colinqd/NOVA/control-plane/device-enrollment/protocol"
 	"github.com/colinqd/NOVA/control-plane/device-enrollment/service"
 )
 
