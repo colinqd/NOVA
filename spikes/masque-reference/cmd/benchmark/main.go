@@ -35,6 +35,7 @@ import (
 )
 
 type Scenario struct {
+	Repetition          int     `json:"repetition"`
 	PayloadBytes       int     `json:"payload_bytes"`
 	Concurrency        int     `json:"concurrency"`
 	IterationsPerWorker int     `json:"iterations_per_worker"`
@@ -52,8 +53,22 @@ type Scenario struct {
 	MaxRSSKB           int64   `json:"process_max_rss_kb"`
 }
 
+type ScenarioSummary struct {
+	PayloadBytes           int     `json:"payload_bytes"`
+	Concurrency            int     `json:"concurrency"`
+	Repetitions            int     `json:"repetitions"`
+	ThroughputMedianMbps   float64 `json:"throughput_median_mbps"`
+	ThroughputMinMbps      float64 `json:"throughput_min_mbps"`
+	ThroughputMaxMbps      float64 `json:"throughput_max_mbps"`
+	P95RTTMedianMs         float64 `json:"rtt_p95_median_ms"`
+	P95RTTMinMs            float64 `json:"rtt_p95_min_ms"`
+	P95RTTMaxMs            float64 `json:"rtt_p95_max_ms"`
+}
+
 type Report struct {
 	SchemaVersion string     `json:"schema_version"`
+	Repetitions   int        `json:"repetitions"`
+	CPUModel      string     `json:"cpu_model"`
 	TimestampUTC  time.Time  `json:"timestamp_utc"`
 	GoVersion     string     `json:"go_version"`
 	GOOS          string     `json:"goos"`
@@ -64,18 +79,23 @@ type Report struct {
 	Transport     string     `json:"transport"`
 	Endpoint      string     `json:"endpoint"`
 	Notes         []string   `json:"notes"`
-	Scenarios     []Scenario `json:"scenarios"`
+	Scenarios     []Scenario        `json:"scenarios"`
+	Summaries     []ScenarioSummary `json:"summaries"`
 }
 
 func main() {
-	iterations := flag.Int("iterations", 300, "round trips per worker and scenario")
+	iterations := flag.Int("iterations", 250, "round trips per worker and repetition")
+	repetitions := flag.Int("repetitions", 5, "independent repetitions per payload/concurrency combination")
 	payloadSizes := flag.String("payload-sizes", "64,512,1200", "comma-separated UDP payload sizes in bytes (max 1300)")
 	concurrency := flag.String("concurrency", "1,4", "comma-separated number of parallel CONNECT-UDP tunnels")
 	output := flag.String("output", "", "optional JSON output path")
 	flag.Parse()
 
 	if *iterations < 1 || *iterations > 100000 {
-		fatalf("-iterations must be >= 1")
+		fatalf("-iterations must be in [1, 100000]")
+	}
+	if *repetitions < 1 || *repetitions > 50 {
+		fatalf("-repetitions must be in [1, 50]")
 	}
 	sizes, err := parseInts(*payloadSizes)
 	if err != nil {
@@ -103,7 +123,9 @@ func main() {
 	defer cleanup()
 
 	report := Report{
-		SchemaVersion: "1.0",
+		SchemaVersion: "1.1",
+		Repetitions:   *repetitions,
+		CPUModel:      readCPUModel(),
 		TimestampUTC:  time.Now().UTC(),
 		GoVersion:     runtime.Version(),
 		GOOS:          runtime.GOOS,
@@ -116,6 +138,7 @@ func main() {
 			"One-way application payload goodput; excludes UDP/IP and QUIC/HTTP/3 overhead.",
 			"RTT is measured from client WriteTo until the echoed ReadFrom completes.",
 			"Each worker owns one QUIC connection and one CONNECT-UDP stream; connection setup is excluded from timed scenarios.",
+			"Each payload/concurrency combination is run for the configured number of independent repetitions; summary values use medians across repetitions.",
 			"Server egress is restricted to an ephemeral 127.0.0.1 UDP echo socket.",
 			"Results are a same-host protocol microbenchmark, not an Internet, cellular, or production capacity claim.",
 			"Process CPU and maximum RSS are process-wide observations; RSS is not scenario-isolated.",
@@ -125,13 +148,19 @@ func main() {
 
 	for _, size := range sizes {
 		for _, concurrency := range workers {
-			result, runErr := runScenario(proxyAddr, echoAddr, size, concurrency, *iterations)
-			if runErr != nil {
-				fatalf("scenario payload=%d concurrency=%d: %v", size, concurrency, runErr)
+			group := make([]Scenario, 0, *repetitions)
+			for repetition := 1; repetition <= *repetitions; repetition++ {
+				result, runErr := runScenario(proxyAddr, echoAddr, size, concurrency, *iterations)
+				if runErr != nil {
+					fatalf("scenario payload=%d concurrency=%d repetition=%d: %v", size, concurrency, repetition, runErr)
+				}
+				result.Repetition = repetition
+				group = append(group, result)
+				report.Scenarios = append(report.Scenarios, result)
+				line, _ := json.Marshal(result)
+				fmt.Println(string(line))
 			}
-			report.Scenarios = append(report.Scenarios, result)
-			line, _ := json.Marshal(result)
-			fmt.Println(string(line))
+			report.Summaries = append(report.Summaries, summarize(group))
 		}
 	}
 
@@ -427,6 +456,68 @@ func readCPUModel() string {
 		return "unknown"
 	}
 	for _, line := range strings.Split(string(data), "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSpace(key) {
+		case "model name", "Hardware", "Processor":
+			if value = strings.TrimSpace(value); value != "" {
+				return value
+			}
+		}
+	}
+	return "unknown"
+}
+
+func medianFloat64(values []float64) float64 {
+	if len(values) == 0 {
+		return 0
+	}
+	sorted := append([]float64(nil), values...)
+	sort.Float64s(sorted)
+	mid := len(sorted) / 2
+	if len(sorted)%2 == 0 {
+		return (sorted[mid-1] + sorted[mid]) / 2
+	}
+	return sorted[mid]
+}
+
+func summarize(scenarios []Scenario) ScenarioSummary {
+	if len(scenarios) == 0 {
+		return ScenarioSummary{}
+	}
+	throughputs := make([]float64, 0, len(scenarios))
+	p95s := make([]float64, 0, len(scenarios))
+	minThroughput, maxThroughput := math.Inf(1), math.Inf(-1)
+	minP95, maxP95 := math.Inf(1), math.Inf(-1)
+	for _, scenario := range scenarios {
+		throughputs = append(throughputs, scenario.ThroughputMbps)
+		p95s = append(p95s, scenario.P95Ms)
+		minThroughput = math.Min(minThroughput, scenario.ThroughputMbps)
+		maxThroughput = math.Max(maxThroughput, scenario.ThroughputMbps)
+		minP95 = math.Min(minP95, scenario.P95Ms)
+		maxP95 = math.Max(maxP95, scenario.P95Ms)
+	}
+	return ScenarioSummary{
+		PayloadBytes:         scenarios[0].PayloadBytes,
+		Concurrency:          scenarios[0].Concurrency,
+		Repetitions:          len(scenarios),
+		ThroughputMedianMbps: medianFloat64(throughputs),
+		ThroughputMinMbps:    minThroughput,
+		ThroughputMaxMbps:    maxThroughput,
+		P95RTTMedianMs:       medianFloat64(p95s),
+		P95RTTMinMs:          minP95,
+		P95RTTMaxMs:          maxP95,
+	}
+}
+
+func readCPUModel() string {
+	data, err := os.ReadFile("/proc/cpuinfo")
+	if err != nil {
+		return "unknown"
+	}
+	for _, line := range strings.Split(string(data), "\\n") {
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
 			continue
