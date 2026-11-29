@@ -54,7 +54,8 @@ jobs:
         working-directory: spikes/masque-reference
         run: |
           mkdir -p ../../benchmark-results
-          go run ./cmd/benchmark -iterations 250 -payload-sizes 64,512,1200 -concurrency 1,4 \
+          go run ./cmd/benchmark -iterations 250 -repetitions 5 \
+            -payload-sizes 64,512,1200 -concurrency 1,4 \
             -output ../../benchmark-results/connect-udp-loopback.json
 
       # CONNECT-IP has a distinct upstream dependency baseline (quic-go v0.66).
