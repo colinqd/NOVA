@@ -215,7 +215,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 func (s *PostgresStore) recoverIdempotency(ctx context.Context, requested service.Challenge, key string, originalErr error) (service.Challenge, error) {
 	existing, consumed, unexpired, err := s.getChallengeByIdempotency(ctx, service.Principal{
 		OrganizationID: requested.OrganizationID,
-		UserID: requested.UserID,
+		UserID:         requested.UserID,
 	}, key)
 	if err != nil {
 		return service.Challenge{}, originalErr
