@@ -203,6 +203,10 @@ func enrollmentRoute(path string) (string, string, bool) {
 	return parts[2], parts[4], true
 }
 
+func PrincipalFromContext(ctx context.Context) (service.Principal, bool) {
+	return principalFromContext(ctx)
+}
+
 func principalFromContext(ctx context.Context) (service.Principal, bool) {
 	principal, ok := ctx.Value(contextKey{}).(service.Principal)
 	if !ok || principal.OrganizationID == "" || principal.UserID == "" {
