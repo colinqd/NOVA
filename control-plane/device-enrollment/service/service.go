@@ -180,7 +180,7 @@ func (s *Service) CreateChallenge(ctx context.Context, principal Principal, csrD
 	challenge := Challenge{
 		ID: challengeID, Audience: s.audience,
 		OrganizationID: principal.OrganizationID, UserID: principal.UserID,
-		DeviceID:        deviceID.String(), KeyID:           keyID.String(),
+		DeviceID: deviceID.String(), KeyID: keyID.String(),
 		Nonce: nonce, SPKIDER: append([]byte(nil), spkiDER...),
 		SPKIHash: spkiHash, CSRHash: csrHash,
 		Purpose:         protocol.PurposeInitialEnrollment,
