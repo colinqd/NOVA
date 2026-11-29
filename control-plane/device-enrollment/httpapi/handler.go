@@ -10,13 +10,14 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"strings"
 
 	"github.com/colinqd/NOVA/control-plane/device-enrollment/service"
 )
 
 const (
-	challengePath   = "/v1/device-enrollment/challenges"
-	completionPath  = "/v1/device-enrollment/completions"
+	challengeOperation  = "challenges"
+	completionOperation = "completions"
 	maxRequestBytes = 24 * 1024
 	maxProofBytes   = 128
 )
@@ -79,30 +80,34 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 
-	switch r.URL.Path {
-	case challengePath:
-		if r.Method != http.MethodPost {
-			w.Header().Set("Allow", http.MethodPost)
-			writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
-			return
-		}
-		h.createChallenge(w, r)
-	case completionPath:
-		if r.Method != http.MethodPost {
-			w.Header().Set("Allow", http.MethodPost)
-			writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
-			return
-		}
-		h.completeEnrollment(w, r)
+	organizationID, operation, ok := enrollmentRoute(r.URL.Path)
+	if !ok {
+		writeError(w, http.StatusNotFound, "not_found")
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
+		return
+	}
+	switch operation {
+	case challengeOperation:
+		h.createChallenge(w, r, organizationID)
+	case completionOperation:
+		h.completeEnrollment(w, r, organizationID)
 	default:
 		writeError(w, http.StatusNotFound, "not_found")
 	}
 }
 
-func (h *Handler) createChallenge(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) createChallenge(w http.ResponseWriter, r *http.Request, organizationID string) {
 	principal, ok := principalFromContext(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if principal.OrganizationID != organizationID {
+		writeError(w, http.StatusForbidden, "tenant_access_denied")
 		return
 	}
 	if !h.limiter.Allow(r.Context(), principal, "device_enrollment_challenge") {
@@ -143,10 +148,14 @@ func (h *Handler) createChallenge(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (h *Handler) completeEnrollment(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) completeEnrollment(w http.ResponseWriter, r *http.Request, organizationID string) {
 	principal, ok := principalFromContext(r.Context())
 	if !ok {
 		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if principal.OrganizationID != organizationID {
+		writeError(w, http.StatusForbidden, "tenant_access_denied")
 		return
 	}
 	if !h.limiter.Allow(r.Context(), principal, "device_enrollment_complete") {
@@ -179,6 +188,19 @@ func (h *Handler) completeEnrollment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, completionResponse{IssuanceJobID: jobID})
+}
+
+func enrollmentRoute(path string) (string, string, bool) {
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(parts) != 5 || parts[0] != "v1" || parts[1] != "organizations" ||
+		parts[3] != "device-enrollment" ||
+		(parts[4] != challengeOperation && parts[4] != completionOperation) {
+		return "", "", false
+	}
+	if _, err := service.ParseID(parts[2]); err != nil {
+		return "", "", false
+	}
+	return parts[2], parts[4], true
 }
 
 func principalFromContext(ctx context.Context) (service.Principal, bool) {
