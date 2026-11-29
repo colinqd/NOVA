@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/colinqd/NOVA/control-plane/device-enrollment/protocol"
+	protocol "github.com/colinqd/NOVA/control-plane/device-enrollment/protocol"
 )
 
 const (
@@ -186,12 +186,19 @@ func (s *Service) CreateChallenge(ctx context.Context, principal Principal, csrD
 		Purpose:         protocol.PurposeInitialEnrollment,
 		ExpiresAtUnixMS: uint64(expiresAt.UnixMilli()),
 	}
+	transcript, err := buildTranscript(challenge)
+	if err != nil {
+		return ChallengeResponse{}, ErrInvalidRequest
+	}
+	if _, err := transcript.MarshalBinary(); err != nil {
+		return ChallengeResponse{}, ErrInvalidRequest
+	}
 
 	stored, err := s.store.CreateChallenge(ctx, challenge, idempotencyKey)
 	if err != nil {
 		return ChallengeResponse{}, err
 	}
-	if !sameChallengeBinding(stored, principal, spkiHash, csrHash) || stored.ExpiresAtUnixMS <= uint64(now.UnixMilli()) {
+	if !sameChallengeBinding(stored, principal, s.audience, spkiDER, spkiHash, csrHash) || stored.ExpiresAtUnixMS <= uint64(now.UnixMilli()) {
 		return ChallengeResponse{}, ErrEnrollmentRejected
 	}
 	transcript, err := buildTranscript(stored)
@@ -224,7 +231,7 @@ func (s *Service) CompleteEnrollment(ctx context.Context, principal Principal, c
 	if err != nil || challenge.ID != id || !sameOwner(challenge, principal) {
 		return "", ErrEnrollmentRejected
 	}
-	if challenge.ExpiresAtUnixMS <= uint64(s.now().UTC().UnixMilli()) {
+	if challenge.Audience != s.audience || challenge.Purpose != protocol.PurposeInitialEnrollment || challenge.Nonce == ([32]byte{}) || challenge.ExpiresAtUnixMS <= uint64(s.now().UTC().UnixMilli()) {
 		return "", ErrEnrollmentRejected
 	}
 
@@ -270,8 +277,12 @@ func sameOwner(challenge Challenge, principal Principal) bool {
 	return challenge.OrganizationID == principal.OrganizationID && challenge.UserID == principal.UserID
 }
 
-func sameChallengeBinding(challenge Challenge, principal Principal, spkiHash, csrHash [32]byte) bool {
-	return challenge.ID != (ID{}) && sameOwner(challenge, principal) &&
+func sameChallengeBinding(challenge Challenge, principal Principal, audience string, spkiDER []byte, spkiHash, csrHash [32]byte) bool {
+	_, deviceErr := ParseID(challenge.DeviceID)
+	_, keyErr := ParseID(challenge.KeyID)
+	return challenge.ID != (ID{}) && sameOwner(challenge, principal) && challenge.Audience == audience &&
+		challenge.Purpose == protocol.PurposeInitialEnrollment && challenge.Nonce != ([32]byte{}) &&
+		deviceErr == nil && keyErr == nil && bytes.Equal(challenge.SPKIDER, spkiDER) &&
 		subtle.ConstantTimeCompare(challenge.SPKIHash[:], spkiHash[:]) == 1 &&
 		subtle.ConstantTimeCompare(challenge.CSRHash[:], csrHash[:]) == 1
 }
