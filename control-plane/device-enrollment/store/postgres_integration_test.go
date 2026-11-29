@@ -97,7 +97,7 @@ func TestPostgresStoreIntegration(t *testing.T) {
 
 	var sequence int64
 	if err := pool.QueryRow(ctx, `
-SELECT last_sequence FROM organization_device_event_counters WHERE organization_id = $1
+SELECT last_sequence FROM organization_device_event_counters WHERE organization_id::text = $1
 `, principal.OrganizationID).Scan(&sequence); err != nil {
 		t.Fatal(err)
 	}
@@ -111,20 +111,21 @@ SELECT last_sequence FROM organization_device_event_counters WHERE organization_
 	if _, err := store.CreateChallenge(ctx, raceChallenge, "integration-race-001"); err != nil {
 		t.Fatal(err)
 	}
+	jobIDs := []service.ID{newTestID(t), newTestID(t)}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	successes := 0
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
-		go func() {
+		go func(jobID service.ID) {
 			defer wg.Done()
-			err := store.ConsumeAndEnqueue(ctx, raceChallenge.ID, principal, raceChallenge.SPKIHash, raceChallenge.CSRHash, newTestID(t))
+			err := store.ConsumeAndEnqueue(ctx, raceChallenge.ID, principal, raceChallenge.SPKIHash, raceChallenge.CSRHash, jobID)
 			if err == nil {
 				mu.Lock()
 				successes++
 				mu.Unlock()
 			}
-		}()
+		}(jobIDs[i])
 	}
 	wg.Wait()
 	if successes != 1 {
