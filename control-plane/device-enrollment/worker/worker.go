@@ -9,7 +9,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"math/big"
 	"net/url"
 	"time"
 
@@ -240,7 +239,7 @@ func validateIssuedCertificate(job Job, request IssueRequest, issued IssuedCerti
 		len(leaf.UnknownExtKeyUsage) != 0 ||
 		leaf.SignatureAlgorithm != x509.ECDSAWithSHA256 ||
 		leaf.Subject.CommonName != "NOVA device" ||
-		leaf.NotBefore != request.NotBefore || leaf.NotAfter != request.NotAfter ||
+		!leaf.NotBefore.Equal(request.NotBefore) || !leaf.NotAfter.Equal(request.NotAfter) ||
 		leaf.SerialNumber == nil || leaf.SerialNumber.Sign() <= 0 || leaf.SerialNumber.BitLen() > 159 {
 		return CertificateRecord{}, fmt.Errorf("%w: leaf certificate constraints mismatch", ErrIssuerProfile)
 	}
@@ -268,4 +267,3 @@ func deviceURI(organizationID, deviceID string) string {
 	}).String()
 }
 
-var _ = big.NewInt
