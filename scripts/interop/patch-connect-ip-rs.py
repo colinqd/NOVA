@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Adapt a pinned connect-ip-rs interop test to NOVA's pinned Go CONNECT-IP proxy."""
+"""Adapt a pinned connect-ip-rs interop test to NOVA's current Go proxy.
+
+The protocol implementation remains the upstream Rust Quinn + h3 client.
+Only its test launcher and synthetic IPv4 fixture are adapted.
+"""
 
 from pathlib import Path
 import os
@@ -7,6 +11,7 @@ import os
 repo = Path(os.environ["CONNECT_IP_RS_DIR"])
 test_file = repo / "tests" / "go_proxy.rs"
 source = test_file.read_text(encoding="utf-8")
+
 start_marker = "fn start_go_proxy(cert_dir: &std::path::Path) -> (Child, SocketAddr) {"
 end_marker = "\n#[tokio::test]"
 start = source.find(start_marker)
@@ -21,16 +26,12 @@ replacement = r'''fn start_go_proxy(cert_dir: &std::path::Path) -> (Child, Socke
     );
 
     let mut child = Command::new("go")
-        .args([
-            "run",
-            "./cmd/interop-proxy",
-            "127.0.0.1:0",
-        ])
+        .args(["run", "./cmd/interop-proxy", "127.0.0.1:0"])
         .arg(cert_dir.join("cert.pem"))
         .arg(cert_dir.join("key.pem"))
         .current_dir(&go_dir)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::inherit())
         .spawn()
         .expect("failed to start NOVA's connect-ip-go v0.8.0 interop proxy");
 
@@ -51,4 +52,35 @@ replacement = r'''fn start_go_proxy(cert_dir: &std::path::Path) -> (Child, Socke
     (child, addr)
 }
 '''
-test_file.write_text(source[:start] + replacement + source[end:], encoding="utf-8")
+source = source[:start] + replacement + source[end:]
+
+# A valid IPv4 datagram must include a correct header checksum. The previous
+# upstream fixture left bytes 10..12 at zero, which connect-ip-go correctly
+# rejects during packet validation.
+needle = "    ipv4_packet[19] = 1;"
+replacement_packet = """    ipv4_packet[19] = 1;
+    let checksum = ipv4_header_checksum(&ipv4_packet[..20]);
+    ipv4_packet[10..12].copy_from_slice(&checksum.to_be_bytes());"""
+if source.count(needle) != 1:
+    raise SystemExit("Pinned connect-ip-rs IPv4 fixture changed; review checksum patch.")
+source = source.replace(needle, replacement_packet)
+
+checksum_helper = r'''
+fn ipv4_header_checksum(header: &[u8]) -> u16 {
+    let mut sum: u32 = 0;
+    for chunk in header.chunks_exact(2) {
+        sum += u32::from(u16::from_be_bytes([chunk[0], chunk[1]]));
+    }
+    while sum >> 16 != 0 {
+        sum = (sum & 0xffff) + (sum >> 16);
+    }
+    !(sum as u16)
+}
+
+'''
+marker = "#[tokio::test]"
+if source.count(marker) != 1:
+    raise SystemExit("Pinned connect-ip-rs test marker changed; review checksum helper insertion.")
+source = source.replace(marker, checksum_helper + marker, 1)
+source = source.replace("use connect_ip_rs::session::Capsule;\n", "")
+test_file.write_text(source, encoding="utf-8")
