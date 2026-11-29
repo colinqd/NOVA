@@ -58,6 +58,7 @@ BEGIN
     'devices',
     'device_keys',
     'device_enrollment_challenges',
+    'device_certificate_issuance_jobs',
     'device_certificates',
     'organization_device_event_counters',
     'device_state_events',
@@ -162,8 +163,8 @@ CREATE POLICY usage_events_tenant_api ON usage_events
 
 CREATE POLICY audit_events_tenant_api ON audit_events
   FOR ALL TO nova_api
-  USING (organization_id IS NULL OR organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid)
-  WITH CHECK (organization_id IS NULL OR organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid);
+  USING (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid)
+  WITH CHECK (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid);
 
 CREATE POLICY subscriptions_tenant_api ON subscriptions
   FOR ALL TO nova_api
