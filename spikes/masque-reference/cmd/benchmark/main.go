@@ -512,26 +512,6 @@ func summarize(scenarios []Scenario) ScenarioSummary {
 	}
 }
 
-func readCPUModel() string {
-	data, err := os.ReadFile("/proc/cpuinfo")
-	if err != nil {
-		return "unknown"
-	}
-	for _, line := range strings.Split(string(data), "\\n") {
-		key, value, ok := strings.Cut(line, ":")
-		if !ok {
-			continue
-		}
-		switch strings.TrimSpace(key) {
-		case "model name", "Hardware", "Processor":
-			if value = strings.TrimSpace(value); value != "" {
-				return value
-			}
-		}
-	}
-	return "unknown"
-}
-
 func readKernelVersion() string {
 	data, err := os.ReadFile("/proc/sys/kernel/osrelease")
 	if err != nil {
