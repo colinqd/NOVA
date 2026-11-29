@@ -37,15 +37,15 @@ const (
 // these values from its persisted challenge record, never from a client
 // supplied serialized transcript.
 type Transcript struct {
-	Audience       string
-	ChallengeID    [16]byte
-	Nonce          [32]byte
-	TenantID       string
-	DeviceID       string
+	Audience        string
+	ChallengeID     [16]byte
+	Nonce           [32]byte
+	TenantID        string
+	DeviceID        string
 	KeyID          string
-	SPKISHA256     [32]byte
-	CSRSHA256      [32]byte
-	Purpose        Purpose
+	SPKISHA256      [32]byte
+	CSRSHA256       [32]byte
+	Purpose         Purpose
 	ExpiresAtUnixMS uint64
 }
 
