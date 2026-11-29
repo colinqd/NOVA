@@ -10,7 +10,7 @@ The repository already has devices with UUID id, user_id, organization_id, publi
 
 - devices remains the device identity record. Its existing public_key is retained as a compatibility projection of the currently active SPKI.
 - device_keys is the canonical append-only key-generation history. The private key is never stored.
-- device_enrollment_challenges binds a one-time challenge to organization, user, device, key, audience, SPKI hash, CSR hash, purpose and expiry.
+- device_enrollment_challenges binds a one-time challenge to organization, user, device, key, audience, the exact 32-byte public nonce, SPKI hash, CSR hash, purpose and expiry.
 - device_certificate_issuance_jobs is a transactional outbox. The challenge-consumption transaction inserts one issuance job; a worker invokes the CA outside the DB transaction.
 - device_certificates records issued public certificate material and lifecycle state.
 - organization_device_event_counters allocates a monotonic sequence per organization.
@@ -37,7 +37,7 @@ The previous design draft described a tenant/device event sequence while the cur
 ## Constraints and deferred gates
 
 - Composite foreign keys bind every key, challenge, certificate and event to the same device and organization.
-- SPKI, CSR and nonce hashes are fixed at 32 bytes.
+- SPKI and CSR hashes are fixed at 32 bytes; the exact public nonce is stored as 32 bytes because the server must reconstruct the signed transcript. The nonce is never logged.
 - Protocol v1 purpose is constrained to initial enrollment (1).
 - Only one active key generation is allowed per device.
 - Certificate serials are unique per issuer.
