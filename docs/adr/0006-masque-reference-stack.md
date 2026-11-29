@@ -16,15 +16,22 @@ Keep the two upstream libraries in separate Go modules:
 - `spikes/masque-reference`: Go 1.26.0, masque-go v0.6.0, quic-go v0.63.0.
 - `spikes/connect-ip-reference`: Go 1.26.0, connect-ip-go v0.8.0, quic-go v0.66.0.
 
-Rationale: the tagged modules require different quic-go versions. Putting them in one module invokes Go minimum-version selection and upgrades the lower version. quic-go v0.66.0 also contains a breaking HTTP/3 `HTTPStreamer.HTTPStream` behavior change, and the combined-module CONNECT-UDP test timed out while waiting for a response. Separate modules remove this unintended dependency upgrade and let CI validate each library against its declared baseline.
+Rationale: the tagged modules require different quic-go versions. Putting them in one module invokes Go minimum-version selection and upgrades the lower version. quic-go v0.66.0 also contains a breaking HTTP/3 `HTTPStreamer.HTTPStream` behavior change, and the combined-module CONNECT-UDP test timed out while waiting for a response. Separate modules remove this unintended dependency upgrade. The isolated modules now pass functional loopback tests and race detection in CI.
 
 This is an experimental compatibility boundary, not a final commitment to separate production processes or binaries. A future unified runtime may be considered only after the upstream libraries support a common quic-go version and runtime interoperability tests pass.
+
+## Current evidence
+- CONNECT-UDP: loopback UDP datagram round-trip through HTTP/3 CONNECT-UDP; test authorization rejection; exact destination allowlist rejection before outbound socket creation; race detector pass.
+- CONNECT-IP: address assignment and route capsules exchanged over CONNECT-IP; synthetic IPv4 packet delivered through the QUIC DATAGRAM path; TTL decrement and IPv4 header checksum verified; race detector pass.
+- Repository contract CI also passes on the current PR head.
+
+These are same-library tests, not independent implementation interoperability. CONNECT-IP does not yet create a TUN device or change operating-system routes. The synthetic TLS certificates and test bearer tokens do not prove NOVA device mTLS, hardware-backed external signers, revocation, tenant policy or billing/metering behavior.
 
 ## Constraints
 - A standards proxy is not a secure commercial service by itself. NOVA must enforce mTLS/device identity, tenant policy, egress restrictions, quotas, revocation and privacy-preserving metering.
 - The CONNECT-UDP proxy opens outbound UDP sockets. Destination validation must occur before network socket creation.
 - Production integration requires QUIC initial-handshake client authentication and platform-backed signer feasibility tests.
-- The current loopback test uses synthetic credentials and is not evidence of production authentication or independent-peer interoperability.
+- No independent-peer interoperability or performance measurements have been completed.
 
 ## Consequences
 - The first benchmark may run as isolated Go reference server/client modules, while the cross-platform production client engine remains a separate language/ABI decision.
