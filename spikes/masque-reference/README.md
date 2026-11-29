@@ -27,15 +27,17 @@ The CONNECT-UDP integration test starts:
 
 It asserts a real UDP payload round-trip and two denial paths: missing test authorization (HTTP 401) and a destination outside the exact test allowlist (HTTP 403). The allowlist check occurs before calling `masque.Proxy.Proxy`, the upstream method that opens the outbound UDP socket. A logical test hostname is mapped to the loopback-only echo listener after allowlist validation.
 
-**Scope limitation:** this is same-library client/proxy loopback functional coverage, not independent implementation interoperability. The test TLS certificate authenticates the proxy only; the test bearer header is not NOVA device authentication and does not validate QUIC mTLS, revocation, tenant policy or production egress controls.
+**Independent interoperability:** CI also runs a pinned external Rust/quiche client from `Kotodian/masque-rs` against the Go proxy. Four RFC 9298 checks pass: UDP datagram round-trip, policy denial (403), malformed URI (400), and non-CONNECT rejection (404). This is independent client/server interoperability, but only one external peer implementation.
+
+**Scope limitation:** the loopback integration test TLS certificate authenticates the proxy only; the test bearer header is not NOVA device authentication and does not validate QUIC mTLS, revocation, tenant policy or production egress controls.
 
 ## Remaining work
 1. Prove QUIC initial-handshake client certificate authentication and platform-backed external signer support.
 2. Add revoked-device and tenant/subscription authorization tests backed by NOVA's control plane.
 3. Add DNS rebinding and IPv4/IPv6 egress-policy tests with validation before socket creation.
 4. Add oversized datagram, idle timeout, backpressure, resource-limit and concurrent-flow tests.
-5. Interoperate with an independently implemented MASQUE peer.
-6. Capture latency/throughput/CPU/RSS results with hardware and network conditions recorded.
+5. Expand independent interoperability to additional implementations and protocol cases.
+6. Extend latency/throughput/CPU/RSS benchmarking to controlled hardware and network conditions.
 7. Repeat under loss, delay, jitter, MTU changes and NAT rebinding.
 
 ## Safety rules
