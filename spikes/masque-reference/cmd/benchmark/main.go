@@ -69,7 +69,7 @@ type Report struct {
 
 func main() {
 	iterations := flag.Int("iterations", 300, "round trips per worker and scenario")
-	payloadSizes := flag.String("payload-sizes", "64,512,1200", "comma-separated UDP payload sizes in bytes (max 1400)")
+	payloadSizes := flag.String("payload-sizes", "64,512,1200", "comma-separated UDP payload sizes in bytes (max 1300)")
 	concurrency := flag.String("concurrency", "1,4", "comma-separated number of parallel CONNECT-UDP tunnels")
 	output := flag.String("output", "", "optional JSON output path")
 	flag.Parse()
@@ -419,6 +419,26 @@ func portFromHostPort(addr string) string {
 		panic(err)
 	}
 	return port
+}
+
+func readCPUModel() string {
+	data, err := os.ReadFile("/proc/cpuinfo")
+	if err != nil {
+		return "unknown"
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		switch strings.TrimSpace(key) {
+		case "model name", "Hardware", "Processor":
+			if value = strings.TrimSpace(value); value != "" {
+				return value
+			}
+		}
+	}
+	return "unknown"
 }
 
 func readKernelVersion() string {
