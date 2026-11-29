@@ -5,8 +5,11 @@ Do not mark complete until each item has an owner, evidence and reviewer sign-of
 ## Identity and credentials
 - [ ] Document login/session token format, rotation and revocation.
 - [ ] Prove device keys are generated on-device and never uploaded in plaintext.
-- [ ] Validate Android Keystore, Apple Keychain/Secure Enclave, Windows key storage and Linux secret-service options.
-- [ ] Compare device mTLS with short-lived proof-of-possession credentials on all target platforms.
+- [ ] Validate Android Keystore, Apple Keychain/Secure Enclave, Windows CNG/TPM and Linux TPM2/secret-store options.
+- [ ] Verify QUIC initial-handshake client certificate support in the selected transport library.
+- [ ] Verify the library can sign with a platform-held non-exportable key through a signer callback/bridge.
+- [ ] Compare RFC 9261 Exported Authenticators only if a standard library API is available.
+- [ ] Compare device mTLS with short-lived proof-of-possession credentials for control-plane HTTP APIs.
 - [ ] Set expiry, renewal, lost-device and account-recovery procedures.
 
 ## Data plane
