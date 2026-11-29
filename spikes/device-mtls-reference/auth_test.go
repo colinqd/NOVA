@@ -135,8 +135,6 @@ func TestQUICInitialHandshakeDeviceMTLS(t *testing.T) {
 	pki := newTestPKI(t)
 	now := time.Now()
 	valid := pki.clientCert(t, "tenant-a", "device-1", now.Add(-time.Minute), now.Add(time.Hour), nil)
-	opaqueKey := ecdsa.PrivateKey{}
-	_ = opaqueKey
 	registry := DeviceRegistryMap{
 		"device-1": {TenantID: "tenant-a", DeviceID: "device-1", Active: true},
 	}
