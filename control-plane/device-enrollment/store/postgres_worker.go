@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"time"
@@ -17,7 +18,7 @@ import (
 var _ worker.Store = (*PostgresStore)(nil)
 
 func (s *PostgresStore) ClaimNext(ctx context.Context, workerID string, lease time.Duration) (worker.Job, bool, error) {
-	if len(workerID) == 0 || len(workerID) > 128 || lease <= 0 || lease > worker.MaxLeaseDuration {
+	if len(workerID) == 0 || len(workerID) > 128 || lease.Milliseconds() < 1 || lease > worker.MaxLeaseDuration {
 		return worker.Job{}, false, errors.New("invalid worker lease request")
 	}
 	tx, err := s.pool.Begin(ctx)
@@ -213,7 +214,9 @@ FOR UPDATE OF c, d, k
 	if err != nil {
 		return fmt.Errorf("load pending device for certificate: %w", err)
 	}
-	if len(spkiHash) != 32 || sha256.Sum256(spkiDER) != *(*[32]byte)(spkiHash) ||
+	var persistedSPKIHash [32]byte
+	copy(persistedSPKIHash[:], spkiHash)
+	if len(spkiHash) != 32 || sha256.Sum256(spkiDER) != persistedSPKIHash ||
 		string(cert.RawSubjectPublicKeyInfo) != string(spkiDER) {
 		return errors.New("certificate public key does not match persisted device key")
 	}
