@@ -32,6 +32,7 @@ jobs:
           cache-dependency-path: control-plane/device-enrollment/go.mod
       - name: Verify formatting
         run: |
+          gofmt -d .
           files="$(gofmt -l .)"
           printf "Files requiring gofmt:\n%s\n" "$files"
           test -z "$files"
