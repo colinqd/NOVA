@@ -39,9 +39,21 @@ The JSON report records Go version, OS/architecture, kernel release, CPU model a
 - `heap_alloc_delta_bytes` / `heap_sys_bytes_after`: Go runtime heap measurements.
 - `process_max_rss_kb`: process maximum RSS reported by Linux `getrusage`; it is process-wide and cumulative, not isolated per scenario.
 
-## CI artifact
+## Recorded CI baseline (2026-11-29)
 
-The workflow uploads `benchmark-results/connect-udp-loopback.json` as the `init-003-connect-udp-loopback-benchmark` artifact. The artifact is tied to its GitHub Actions run and should be retained with the commit SHA and runner image information.
+The five-repetition baseline completed successfully in [GitHub Actions run 46238553040](https://github.com/colinqd/NOVA/actions/runs/46238553040), on commit `5174ddf0f0b38886eb54de1d1609921da6c3e619`. Runner metadata: Linux GitHub-hosted runner, Go 1.26.0, Intel Xeon 6975P-C CPU allocation (4 vCPU). The workflow artifact is `init-003-connect-udp-loopback-benchmark` (artifact ID `15301031557`, SHA-256 `3d2c8b367227f2932305de3b9e3f197b054a37529e528ce29d0b1fc2af638636`; retention 30 days from upload).
+
+Median one-way application goodput by payload and concurrent tunnels:
+
+| Payload | 1 tunnel | 4 tunnels |
+|---:|---:|---:|
+| 64 B | 9.29 Mbps | 27.55 Mbps |
+| 512 B | 71.98 Mbps | 199.53 Mbps |
+| 1200 B | 153.44 Mbps | 414.49 Mbps |
+
+Median p95 RTT across all six scenarios is 0.095–0.140 ms. For 1200 B / 4 tunnels, the five-run goodput range is 345.82–417.01 Mbps and p95 RTT median is 0.140 ms (range 0.131–0.176 ms). These values describe only the in-process loopback harness on one ephemeral CI runner; they are not WAN, cellular, client-device, server-capacity or SLA measurements.
+
+The workflow uploads `benchmark-results/connect-udp-loopback.json` as the `init-003-connect-udp-loopback-benchmark` artifact. Retain it with the run URL, commit SHA and runner metadata.
 
 ## Interpretation rules
 
@@ -49,11 +61,11 @@ The workflow uploads `benchmark-results/connect-udp-loopback.json` as the `init-
 - Compare results only when runner architecture, vCPU allocation, Go toolchain, kernel, payload sizes, concurrency and iteration counts are aligned.
 - The CI run performs five independent repetitions per scenario; repeat on controlled hardware before using values in a transport decision, and compare the median together with min/max spread.
 - Avoid committing private network details, payload data or browsing destinations. The harness uses synthetic payloads only.
-- No latency/throughput claim should be made until CI emits an actual JSON result. No values are fabricated in this document.
+- The recorded table above is the actual five-repetition CI output. Treat it as a smoke baseline only; do not extrapolate to production.
 
 ## Remaining benchmark matrix
 
-- Independent RFC 9298 peer interop (quiche client to quic-go proxy) before interpreting implementation-only performance.
+- Independent RFC 9298 peer interop is now passing (pinned Rust/quiche client to quic-go proxy); broaden the peer matrix before treating results as general implementation performance.
 - Controlled RTT bands (e.g. 10/40/100 ms), loss (0/0.1/1/3%), jitter and reordering.
 - MTU 1280/1350/1450 and IPv4/IPv6.
 - Concurrency 1/10/100/500, with CPU/RSS and packet loss.
