@@ -43,10 +43,17 @@ sudo go test -tags=nova_tun_integration -run '^TestConnectIPLinuxTUNUDPForwardin
 
 The GitHub Actions workflow runs this step with sudo after the non-privileged protocol and race tests.
 
-**Scope limitation:** this is same-library client/proxy testing, not independent implementation interoperability. The Linux TUN test covers IPv4 UDP forwarding only; it does not establish IPv6, MTU/fragmentation, packet-loss, handover, route-change or high-concurrency behavior. Synthetic TLS and bearer credentials do not validate NOVA device mTLS, platform keystore signers, revocation or tenant authorization.
+**Independent RFC 9484 peer interoperability**
+- The CI checks out `howyay/connect-ip-rs` at immutable commit `2f2ffbb019fd13ac9141eac6f5f0d547c7c62d09`, using the Rust Quinn + Hyperium h3 client.
+- The Rust client connects to `cmd/interop-proxy`, which uses this module's current `connect-ip-go v0.8.0` / `quic-go v0.66.0` server APIs.
+- The implementations exchange address-assignment and route-advertisement capsules, then complete three IPv4 packet round trips over QUIC DATAGRAM.
+- The Rust test asserts reverse-direction packet addresses, TTL decrement to 63 and a valid IPv4 checksum on every reply.
+- `scripts/interop/patch-connect-ip-rs.py` only adapts the external test launcher and fixes the synthetic IPv4 test fixture checksum; the Rust Quinn/h3 protocol implementation remains unchanged.
+
+**Scope limitation:** the independent peer test validates CONNECT-IP only. It does not establish independent CONNECT-UDP interoperability. The Linux TUN test covers IPv4 UDP forwarding only; it does not establish IPv6, MTU/fragmentation, packet-loss, handover, route-change or high-concurrency behavior. Synthetic TLS and bearer credentials do not validate NOVA device mTLS, platform keystore signers, revocation or tenant authorization.
 
 ## Remaining work
-1. Interoperate with an independently implemented RFC 9484 peer.
+1. Interoperate with an independently implemented RFC 9298 CONNECT-UDP peer.
 2. Test IPv4/IPv6, MTU limits, fragmentation, packet loss, route changes and teardown.
 3. Add NOVA device authentication, tenant policy, revocation and egress enforcement around CONNECT-IP.
 4. Measure throughput, latency percentiles, CPU and RSS under repeatable conditions.
