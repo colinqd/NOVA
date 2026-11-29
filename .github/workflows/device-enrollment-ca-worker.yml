@@ -60,7 +60,11 @@ jobs:
         run: go mod tidy
       - name: Verify formatting
         working-directory: control-plane/device-enrollment
-        run: test -z "$(gofmt -l .)"
+        run: |
+          gofmt -d .
+          files="$(gofmt -l .)"
+          printf "Files requiring gofmt:\n%s\n" "$files"
+          test -z "$files"
       - name: Run PostgreSQL and worker integration tests
         working-directory: control-plane/device-enrollment
         env:
