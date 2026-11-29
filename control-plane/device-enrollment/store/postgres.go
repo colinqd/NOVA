@@ -33,7 +33,7 @@ func NewPostgresStore(pool *pgxpool.Pool) (*PostgresStore, error) {
 
 var _ service.Store = (*PostgresStore)(nil)
 
-const challengeSelect = \`
+const challengeSelect = `
 SELECT
   c.challenge_id::text,
   c.organization_id::text,
@@ -55,7 +55,7 @@ JOIN devices AS d
   ON d.id = c.device_id AND d.organization_id = c.organization_id
 JOIN device_keys AS k
   ON k.id = c.key_id AND k.device_id = c.device_id AND k.organization_id = c.organization_id
-\`
+`
 
 type challengeRow interface {
 	Scan(dest ...any) error
@@ -151,31 +151,31 @@ func (s *PostgresStore) CreateChallenge(ctx context.Context, challenge service.C
 	organizationUUID, _ := uuidParam(challenge.OrganizationID)
 	userUUID, _ := uuidParam(challenge.UserID)
 
-	_, err = tx.Exec(ctx, \`
+	_, err = tx.Exec(ctx, `
 INSERT INTO devices (id, user_id, organization_id, platform, public_key, status)
 VALUES ($1, $2, $3, $4, $5, 'pending')
-\`, deviceUUID, userUUID, organizationUUID, challenge.Platform, challenge.SPKIDER)
+`, deviceUUID, userUUID, organizationUUID, challenge.Platform, challenge.SPKIDER)
 	if err != nil {
 		_ = tx.Rollback(context.Background())
 		return s.recoverIdempotency(ctx, challenge, idempotencyKey, err)
 	}
 
-	_, err = tx.Exec(ctx, \`
+	_, err = tx.Exec(ctx, `
 INSERT INTO device_keys (id, device_id, organization_id, spki_der, spki_sha256, algorithm, status)
 VALUES ($1, $2, $3, $4, $5, 'ecdsa-p256-sha256', 'pending')
-\`, keyUUID, deviceUUID, organizationUUID, challenge.SPKIDER, challenge.SPKIHash[:])
+`, keyUUID, deviceUUID, organizationUUID, challenge.SPKIDER, challenge.SPKIHash[:])
 	if err != nil {
 		_ = tx.Rollback(context.Background())
 		return s.recoverIdempotency(ctx, challenge, idempotencyKey, err)
 	}
 
-	_, err = tx.Exec(ctx, \`
+	_, err = tx.Exec(ctx, `
 INSERT INTO device_enrollment_challenges (
   challenge_id, organization_id, user_id, device_id, key_id, audience,
   nonce, spki_sha256, csr_sha256, purpose, idempotency_key, expires_at
 )
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-\`, challengeUUID, organizationUUID, userUUID, deviceUUID, keyUUID,
+`, challengeUUID, organizationUUID, userUUID, deviceUUID, keyUUID,
 		challenge.Audience, challenge.Nonce[:], challenge.SPKIHash[:], challenge.CSRHash[:],
 		int16(challenge.Purpose), idempotencyKey,
 		time.UnixMilli(int64(challenge.ExpiresAtUnixMS)).UTC())
@@ -215,18 +215,18 @@ func (s *PostgresStore) getChallengeByIdempotency(ctx context.Context, organizat
 	if err != nil {
 		return service.Challenge{}, false, false, err
 	}
-	row := s.pool.QueryRow(ctx, challengeSelect+\`
+	row := s.pool.QueryRow(ctx, challengeSelect+`
 WHERE c.organization_id = $1 AND c.user_id = $2 AND c.idempotency_key = $3
-\`, orgUUID, userUUID, key)
+`, orgUUID, userUUID, key)
 	return scanChallenge(row)
 }
 
 // GetChallenge returns the server-authoritative challenge values used to
 // reconstruct the PoP transcript. The nonce is public and must not be logged.
 func (s *PostgresStore) GetChallenge(ctx context.Context, challengeID service.ID) (service.Challenge, error) {
-	row := s.pool.QueryRow(ctx, challengeSelect+\`
+	row := s.pool.QueryRow(ctx, challengeSelect+`
 WHERE c.challenge_id = $1
-\`, uuidFromID(challengeID))
+`, uuidFromID(challengeID))
 	challenge, _, _, err := scanChallenge(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.Challenge{}, service.ErrEnrollmentRejected
@@ -265,7 +265,7 @@ func (s *PostgresStore) ConsumeAndEnqueue(ctx context.Context, challengeID servi
 	}
 
 	var deviceID string
-	err = tx.QueryRow(ctx, \`
+	err = tx.QueryRow(ctx, `
 UPDATE device_enrollment_challenges AS c
 SET consumed_at = clock_timestamp()
 FROM devices AS d, device_keys AS k
@@ -287,7 +287,7 @@ WHERE c.challenge_id = $1
   AND k.status = 'pending'
   AND k.spki_sha256 = c.spki_sha256
 RETURNING c.device_id::text
-\`, challengeUUID, organizationUUID, userUUID, spkiHash[:], csrHash[:]).Scan(&deviceID)
+`, challengeUUID, organizationUUID, userUUID, spkiHash[:], csrHash[:]).Scan(&deviceID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.ErrEnrollmentRejected
 	}
@@ -295,23 +295,23 @@ RETURNING c.device_id::text
 		return fmt.Errorf("consume enrollment challenge: %w", err)
 	}
 
-	_, err = tx.Exec(ctx, \`
+	_, err = tx.Exec(ctx, `
 INSERT INTO device_certificate_issuance_jobs (id, challenge_id, status)
 VALUES ($1, $2, 'pending')
-\`, jobUUID, challengeUUID)
+`, jobUUID, challengeUUID)
 	if err != nil {
 		return fmt.Errorf("enqueue certificate issuance: %w", err)
 	}
 
 	var sequence int64
-	err = tx.QueryRow(ctx, \`
+	err = tx.QueryRow(ctx, `
 INSERT INTO organization_device_event_counters (organization_id, last_sequence, updated_at)
 VALUES ($1, 1, clock_timestamp())
 ON CONFLICT (organization_id) DO UPDATE
 SET last_sequence = organization_device_event_counters.last_sequence + 1,
     updated_at = clock_timestamp()
 RETURNING last_sequence
-\`, organizationUUID).Scan(&sequence)
+`, organizationUUID).Scan(&sequence)
 	if err != nil {
 		return fmt.Errorf("allocate organization event sequence: %w", err)
 	}
@@ -320,12 +320,12 @@ RETURNING last_sequence
 	if err != nil {
 		return fmt.Errorf("parse consumed device ID: %w", err)
 	}
-	_, err = tx.Exec(ctx, \`
+	_, err = tx.Exec(ctx, `
 INSERT INTO device_state_events (
   organization_id, device_id, sequence, actor_user_id, action, reason_code, request_id
 )
 VALUES ($1, $2, $3, $4, 'enrollment_accepted', 'proof_of_possession_verified', $5)
-\`, organizationUUID, deviceUUID, sequence, userUUID, challengeID.String())
+`, organizationUUID, deviceUUID, sequence, userUUID, challengeID.String())
 	if err != nil {
 		return fmt.Errorf("append device state event: %w", err)
 	}
@@ -346,7 +346,7 @@ func ensureActivePrincipal(ctx context.Context, tx pgx.Tx, principal service.Pri
 		return service.ErrEnrollmentRejected
 	}
 	var one int
-	err = tx.QueryRow(ctx, \`
+	err = tx.QueryRow(ctx, `
 SELECT 1
 FROM organizations AS o
 JOIN memberships AS m ON m.organization_id = o.id
@@ -357,7 +357,7 @@ WHERE o.id = $1
   AND m.status = 'active'
   AND u.status = 'active'
 FOR SHARE OF o, m, u
-\`, orgUUID, userUUID).Scan(&one)
+`, orgUUID, userUUID).Scan(&one)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.ErrEnrollmentRejected
 	}
