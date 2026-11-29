@@ -92,7 +92,7 @@ The control plane:
 - checks user membership, tenant enrollment policy, per-user/per-tenant quotas and rate limits;
 - allocates an opaque device_id and key_id, or uses a pre-authorized invitation slot;
 - creates a cryptographically random 256-bit nonce;
-- stores a one-time challenge bound to user_id, tenant_id, device_id, key_id, SPKI fingerprint, CSR hash, OIDC session subject, purpose and expiry;
+- stores a one-time challenge bound to user_id, tenant_id, device_id, key_id, the exact 32-byte public nonce, SPKI fingerprint, CSR hash, OIDC session subject, purpose and expiry;
 - returns challenge_id, nonce, exact signing transcript version and expiry.
 
 Challenge TTL: 5 minutes initially, configurable. A challenge is single-use and consumed atomically. Expired or consumed challenges cannot be replayed.
@@ -124,7 +124,7 @@ To remove serializer ambiguity, v1 uses a binary, length-prefixed transcript. Do
   8. `csr_sha256`: exactly 32 bytes.
   9. `purpose`: one byte; `0x01` = initial enrollment.
   10. `expires_at_unix_ms`: unsigned 64-bit big-endian integer.
-- Strings must be valid UTF-8, non-empty, and within per-field limits; IDs must match the server's canonical identifier grammar.
+- \`audience\` is valid UTF-8, non-empty, NUL-free and at most 255 bytes. IDs are ASCII matching \`[A-Za-z0-9][A-Za-z0-9._:-]{0,127}\`.
 - Hash the complete transcript with SHA-256; sign the 32-byte digest with the challenged key using ECDSA P-256 / SHA-256. Verify using the exact SPKI stored with the challenge.
 - The audience is environment-specific to prevent cross-environment replay. The challenge ID, nonce and purpose prevent cross-challenge and cross-operation replay.
 - The server reconstructs the transcript from stored challenge fields. It never accepts the client-supplied transcript as authoritative.
@@ -218,7 +218,7 @@ These are proposed engineering targets. Load testing and threat modeling must va
 
 All tenant-owned rows require tenant_id and database-enforced tenant isolation (RLS where supported). Service roles are narrowly scoped. Node replication/read models expose only the minimum device/certificate state required to authenticate, revoke and drain sessions.
 
-The challenge nonce is stored as a cryptographic hash where possible; the raw nonce is returned once and never logged. CSR and certificate bytes are retained only where operationally required, encrypted at rest and subject to a defined retention policy.
+The exact 32-byte nonce is stored with the challenge because the server must reconstruct the byte-exact signed transcript. It is public challenge material (returned to the client), not a secret; it must never be logged. Store only the nonce, not a reusable authentication secret. CSR and certificate bytes are retained only where operationally required, encrypted at rest and subject to a defined retention policy.
 
 ## 9. API surface (proposed)
 
