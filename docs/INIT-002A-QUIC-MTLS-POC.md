@@ -1,6 +1,6 @@
 # INIT-002A — QUIC Initial-Handshake Device mTLS PoC
 
-**Status:** implementation spike; CI validation pending. This is not production-ready device authentication.
+**Status:** PoC implementation complete; CI Run #8 passed (dependency verification, positive/negative handshake tests, race detector and go vet). Pending PR review/merge. This is not production-ready device authentication.
 
 ## Objective
 
@@ -54,8 +54,10 @@ The client private key is passed to Go TLS through the `crypto.Signer` interface
 
 ## Next gates
 
-1. Obtain green CI for the isolated handshake, negative-case and race tests.
-2. Review the certificate URI profile and identity registry semantics.
-3. Add external signer integration tests using platform APIs, one OS at a time.
-4. Integrate enrollment/issuance and revocation distribution with INIT-007 and the node control channel.
+1. Review and merge the isolated PoC only after code/security review.
+2. Review and freeze the certificate URI profile and identity registry semantics before issuance.
+3. Design enrollment, issuance, renewal, rotation and revocation under INIT-007.
+4. Add external signer integration tests using platform APIs, one OS at a time.
 5. Test revocation freshness and active-session drain before production rollout.
+
+**CI evidence:** [GitHub Actions Run #8](https://github.com/colinqd/NOVA/actions/runs/46241250768) completed successfully. All four validation stages passed. The invalid-credential cases currently use bounded handshake timeouts; test duration is intentionally visible in the job log and can be optimized separately.
