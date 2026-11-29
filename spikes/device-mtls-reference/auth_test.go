@@ -123,13 +123,23 @@ func runQUICHandshake(t *testing.T, serverTLS, clientTLSConfig *tls.Config) erro
 			return
 		}
 		defer conn.CloseWithError(0, "test complete")
-		// AcceptStream waits for the handshake and therefore exercises the
-		// server's client-certificate and VerifyConnection checks.
-		stream, streamErr := conn.AcceptStream(ctx)
-		if stream != nil {
-			_ = stream.Close()
+
+		// QUIC Listener.Accept returns before the TLS handshake is necessarily
+		// complete. Observe the connection's handshake and close signals
+		// directly so TLS client-auth failures cannot degrade into a test
+		// timeout while AcceptStream waits for an application stream.
+		select {
+		case <-conn.HandshakeComplete():
+			stream, streamErr := conn.AcceptStream(ctx)
+			if stream != nil {
+				_ = stream.Close()
+			}
+			serverResult <- streamErr
+		case <-conn.Context().Done():
+			serverResult <- context.Cause(conn.Context())
+		case <-ctx.Done():
+			serverResult <- ctx.Err()
 		}
-		serverResult <- streamErr
 	}()
 
 	clientConn, dialErr := quic.DialAddr(ctx, listener.Addr().String(), clientTLSConfig, &quic.Config{Allow0RTT: false})
@@ -137,6 +147,17 @@ func runQUICHandshake(t *testing.T, serverTLS, clientTLSConfig *tls.Config) erro
 		return dialErr
 	}
 	defer clientConn.CloseWithError(0, "test complete")
+
+	// Do not open a stream until the client has observed TLS handshake
+	// completion; this keeps the test focused on the initial mTLS handshake.
+	select {
+	case <-clientConn.HandshakeComplete():
+	case <-clientConn.Context().Done():
+		return context.Cause(clientConn.Context())
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+
 	stream, openErr := clientConn.OpenStreamSync(ctx)
 	if openErr != nil {
 		return openErr
