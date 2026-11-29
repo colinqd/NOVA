@@ -1,47 +1,42 @@
-# MASQUE Reference Spike
+# MASQUE Reference Spike — CONNECT-UDP
 
-This directory defines the reproducible reference spike for INIT-003. It intentionally does not vendor third-party code.
+This directory is an isolated Go module for the RFC 9298 CONNECT-UDP reference implementation. It intentionally does not vendor third-party code.
 
-## Prerequisites
-- Go 1.26.0 or newer.
-- Linux host for TUN/CONNECT-IP tests; root/capabilities may be required for packet-device setup.
-- Test CA and short-lived test certificates only. Never use production credentials.
-- The CONNECT-UDP loopback test uses a process-local UDP echo target and synthetic test credentials.
+## Pinned compatibility set
+- Go 1.26.0.
+- `github.com/quic-go/masque-go v0.6.0`.
+- `github.com/quic-go/quic-go v0.63.0`.
+- `github.com/yosida95/uritemplate/v3 v3.0.2`.
 
-## Upstream components
-- CONNECT-UDP: https://github.com/quic-go/masque-go
-- CONNECT-IP: https://github.com/quic-go/connect-ip-go
-- QUIC / HTTP/3: https://github.com/quic-go/quic-go
+**Do not combine this module with `spikes/connect-ip-reference`.** The pinned CONNECT-IP reference requires quic-go v0.66.0, while masque-go v0.6.0 declares quic-go v0.63.0. Go's minimum-version selection would upgrade the shared module to v0.66.0. quic-go v0.66.0 also changed HTTP/3 `HTTPStreamer.HTTPStream` behavior. Keep the reference modules isolated until upstream compatibility is explicitly verified.
 
-Pin exact tags and checksums in the eventual `go.mod`; do not follow floating branches in benchmark reports.
-
-## Current automated coverage
-Run from this directory:
+## Run
 
 ```sh
-go mod tidy -diff
+go mod download
+go mod verify
 go test -count=1 ./...
 go test -race -count=1 ./...
 ```
 
+## Current automated coverage
 The CONNECT-UDP integration test starts:
 1. A UDP echo listener bound only to IPv4 loopback.
 2. An HTTP/3 MASQUE proxy bound only to IPv4 loopback with a short-lived self-signed test TLS certificate.
 3. A client using the upstream `masque.Transport` and `masque.Conn` API.
 
-It asserts a real UDP payload round-trip and two denial paths: missing test authorization (HTTP 401) and a destination outside the exact test allowlist (HTTP 403). The allowlist check occurs before calling `masque.Proxy.Proxy`, which is the point where the upstream proxy opens its outbound UDP socket.
+It asserts a real UDP payload round-trip and two denial paths: missing test authorization (HTTP 401) and a destination outside the exact test allowlist (HTTP 403). The allowlist check occurs before calling `masque.Proxy.Proxy`, the upstream method that opens the outbound UDP socket. A logical test hostname is mapped to the loopback-only echo listener after allowlist validation.
 
-**Scope limitation:** this is a same-library client/proxy loopback functional test, not independent implementation interoperability. The test TLS certificate authenticates the proxy only; the test bearer header is not NOVA device authentication and does not validate QUIC mTLS, revocation, tenant policy or production egress controls.
+**Scope limitation:** this is same-library client/proxy loopback functional coverage, not independent implementation interoperability. The test TLS certificate authenticates the proxy only; the test bearer header is not NOVA device authentication and does not validate QUIC mTLS, revocation, tenant policy or production egress controls.
 
-## Remaining test procedure
-1. Add QUIC initial-handshake client certificate authentication and prove platform-backed external signer support.
+## Remaining work
+1. Prove QUIC initial-handshake client certificate authentication and platform-backed external signer support.
 2. Add revoked-device and tenant/subscription authorization tests backed by NOVA's control plane.
-3. Add DNS rebinding and IPv4/IPv6 egress-policy tests with resolution and validation before socket creation.
+3. Add DNS rebinding and IPv4/IPv6 egress-policy tests with validation before socket creation.
 4. Add oversized datagram, idle timeout, backpressure, resource-limit and concurrent-flow tests.
-5. Repeat against CONNECT-IP with a test TUN interface and packet generator.
-6. Interoperate with an independently implemented MASQUE peer.
-7. Capture latency/throughput/CPU/RSS results with hardware and network conditions recorded.
-8. Repeat under loss, delay, jitter, MTU changes and NAT rebinding.
+5. Interoperate with an independently implemented MASQUE peer.
+6. Capture latency/throughput/CPU/RSS results with hardware and network conditions recorded.
+7. Repeat under loss, delay, jitter, MTU changes and NAT rebinding.
 
 ## Safety rules
 - Never expose an unauthenticated open proxy.
@@ -50,6 +45,3 @@ It asserts a real UDP payload round-trip and two denial paths: missing test auth
 - Bound streams, datagrams, rates, memory, idle lifetime and concurrent sessions.
 - Do not log payloads, visited domains or DNS query names.
 - Use only synthetic test traffic and test credentials.
-
-## Local environment note
-The previous agent container had Go 1.23.2, while the current upstream module manifests require Go 1.26.0. Its automatic toolchain download could not reach proxy.golang.org. The GitHub Actions workflow pins Go 1.26.0 and is the execution environment for this spike; no performance numbers are asserted.
