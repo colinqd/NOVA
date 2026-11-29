@@ -4,10 +4,12 @@ package connectipreference_test
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/exec"
 	"runtime"
@@ -142,7 +144,12 @@ func TestConnectIPLinuxTUNUDPForwarding(t *testing.T) {
 	}
 	request.Header().Set("Authorization", "Bearer test-only")
 	transport := &connectip.Transport{
-		TLSClientConfig: clientTLSConfig(clientRoots),
+		TLSClientConfig: &tls.Config{
+			RootCAs:    clientRoots,
+			ServerName: "localhost",
+			NextProtos: []string{http3.NextProtoH3},
+			MinVersion: tls.VersionTLS13,
+		},
 		QUICConfig: &quic.Config{
 			EnableDatagrams:   true,
 			InitialPacketSize: 1350,
@@ -161,7 +168,9 @@ func TestConnectIPLinuxTUNUDPForwarding(t *testing.T) {
 		t.Fatalf("dial CONNECT-IP proxy: response=%#v error=%v", response, err)
 	}
 	if response == nil || response.StatusCode != http.StatusOK {
-		_ = clientConn.Close()
+		if clientConn != nil {
+			_ = clientConn.Close()
+		}
 		t.Fatalf("expected HTTP 200, got %#v", response)
 	}
 	defer clientConn.Close()
@@ -197,7 +206,7 @@ func TestConnectIPLinuxTUNUDPForwarding(t *testing.T) {
 	startTunToConnectIP(serverTun, serverConn, pumpErrors)
 	startConnectIPToTun(serverConn, serverTun, pumpErrors)
 
-	payload := []byte("NOVA Linux TUN <-> CONNECT-IP bidirectional UDP")
+	payload := []byte("NOVA Linux TUN to CONNECT-IP bidirectional UDP")
 	if _, err := clientUDP.WriteToUDP(payload, &net.UDPAddr{IP: serverIP, Port: 39091}); err != nil {
 		t.Fatalf("send UDP payload into client TUN route: %v", err)
 	}
@@ -234,7 +243,9 @@ func TestConnectIPLinuxTUNUDPForwarding(t *testing.T) {
 
 func createNetNS(t *testing.T, name string) {
 	t.Helper()
-	runIP(t, nil, "netns", "add", name)
+	if err := runIP("netns", "add", name); err != nil {
+		t.Fatalf("create network namespace %s: %v", name, err)
+	}
 	t.Cleanup(func() {
 		_ = exec.Command("ip", "netns", "del", name).Run()
 	})
@@ -258,16 +269,15 @@ func createTUN(t *testing.T, namespace, requestedName, address, peerRoute string
 			return errno
 		}
 		actualName := strings.TrimRight(string(ifr[:16]), "\x00")
-		if err := runIP(nil, nil, "addr", "add", address, "dev", actualName); err != nil {
+		if err := runIP("addr", "add", address, "dev", actualName); err != nil {
 			_ = file.Close()
 			return err
 		}
-		if err := runIP(nil, nil, "link", "set", "dev", actualName, "mtu", "1500", "up"); err != nil {
+		if err := runIP("link", "set", "dev", actualName, "mtu", "1500", "up"); err != nil {
 			_ = file.Close()
 			return err
 		}
-		routePrefix := strings.TrimSuffix(peerRoute, "/32") + "/32"
-		if err := runIP(nil, nil, "route", "add", routePrefix, "dev", actualName); err != nil {
+		if err := runIP("route", "add", peerRoute, "dev", actualName); err != nil {
 			_ = file.Close()
 			return err
 		}
@@ -281,14 +291,8 @@ func createTUN(t *testing.T, namespace, requestedName, address, peerRoute string
 	return tunFile
 }
 
-func runIP(t *testing.T, namespace *string, args ...string) error {
-	var cmd *exec.Cmd
-	if namespace != nil {
-		full := append([]string{"netns", "exec", *namespace, "ip"}, args...)
-		cmd = exec.Command("ip", full...)
-	} else {
-		cmd = exec.Command("ip", args...)
-	}
+func runIP(args ...string) error {
+	cmd := exec.Command("ip", args...)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("ip %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(output)))
