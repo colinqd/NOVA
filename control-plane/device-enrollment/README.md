@@ -17,7 +17,9 @@ The verifier receives the exact SPKI and transcript values loaded from the serve
 
 The `service` package validates P-256 CSRs, creates server-generated device/key/challenge IDs, returns the exact transcript bytes for signing, verifies CSR/SPKI binding and proof-of-possession, and delegates one-time challenge consumption plus issuance-outbox insertion to a transactional `Store` interface. Its tests cover idempotency, expiry, tenant/user binding, tampering, replay and concurrent completion.
 
-The Store contract requires challenge consumption, outbox insertion and organization event-sequence allocation to be one database transaction. No PostgreSQL Store implementation, HTTP endpoints, OIDC middleware, CA worker or production key custody is included yet. The service must only receive a `Principal` created by trusted OIDC and tenant-membership middleware.
+The `store` package now implements the PostgreSQL Store with pgx. Challenge creation atomically inserts the pending device, first key generation and challenge; completion conditionally consumes the challenge and atomically inserts the CA issuance outbox job plus the per-organization state event. The Store rechecks active organization, user and membership rows under share locks and uses the database clock for expiry. PostgreSQL integration tests exercise persistence, idempotency, replay rejection and concurrent double-submit behavior.
+
+No HTTP endpoints, OIDC middleware, CA worker or production key custody are included yet. The service must only receive a `Principal` created by trusted OIDC and tenant-membership middleware. RLS is not enabled; runtime roles must not receive table access until tenant RLS is provisioned and tested.
 
 ## Run
 
