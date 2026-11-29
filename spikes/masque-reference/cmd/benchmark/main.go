@@ -74,7 +74,7 @@ func main() {
 	output := flag.String("output", "", "optional JSON output path")
 	flag.Parse()
 
-	if *iterations < 1 {
+	if *iterations < 1 || *iterations > 100000 {
 		fatalf("-iterations must be >= 1")
 	}
 	sizes, err := parseInts(*payloadSizes)
@@ -86,8 +86,8 @@ func main() {
 		fatalf("invalid -concurrency: %v", err)
 	}
 	for _, n := range sizes {
-		if n < 1 || n > 1400 {
-			fatalf("payload size %d is outside [1, 1400]", n)
+		if n < 1 || n > 1300 {
+			fatalf("payload size %d is outside [1, 1300]", n)
 		}
 	}
 	for _, n := range workers {
@@ -236,11 +236,6 @@ func startLoopbackProxy() (string, *net.UDPAddr, func(), error) {
 var transportRoots *x509.CertPool
 
 func runScenario(proxyAddr string, echoAddr *net.UDPAddr, payloadSize, concurrency, iterations int) (Scenario, error) {
-	template := uritemplate.MustNew(fmt.Sprintf(
-		"https://localhost:%s/masque?h={target_host}&p={target_port}",
-		net.SplitHostPortMust(proxyAddr),
-	))
-	_ = template
 	return runScenarioWithTemplate(proxyAddr, echoAddr, payloadSize, concurrency, iterations)
 }
 
