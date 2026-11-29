@@ -118,7 +118,8 @@ func TestMarshalRejectsInvalidFields(t *testing.T) {
 		{"oversize ID", func(v *Transcript) { v.DeviceID = "a" + string(make([]byte, maxIdentifierSize)) }},
 		{"NUL in ID", func(v *Transcript) { v.KeyID = "key\x00id" }},
 		{"unknown purpose", func(v *Transcript) { v.Purpose = 0x02 }},
-		{"zero expiry", func(v *Transcript) { v.ExpiresAtUnix = 0 }},
+		{"zero expiry", func(v *Transcript) { v.ExpiresAtUnixMS = 0 }},
+		{"invalid UTF-8 audience", func(v *Transcript) { v.Audience = string([]byte{0xff}) }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
