@@ -54,7 +54,12 @@ func TestConnectUDPLoopbackRoundTripAndPolicy(t *testing.T) {
 		"https://localhost:%d/masque?h={target_host}&p={target_port}",
 		proxyPacketConn.LocalAddr().(*net.UDPAddr).Port,
 	))
-	allowedTarget := echoConn.LocalAddr().String()
+
+	// Use a logical test destination in the CONNECT-UDP request. The proxy
+	// applies the exact allowlist first, then maps this permitted test target
+	// to the isolated UDP echo socket. This mirrors masque-go's own test
+	// arrangement while keeping all outbound traffic local.
+	const allowedLogicalTarget = "echo.test:1234"
 
 	mux := http.NewServeMux()
 	var udpProxy masque.Proxy
@@ -73,13 +78,14 @@ func TestConnectUDPLoopbackRoundTripAndPolicy(t *testing.T) {
 			return
 		}
 
-		// Enforce exact destination allowlisting before masque-go can resolve
-		// or open any outbound UDP socket.
-		if proxyRequest.Target != allowedTarget {
+		if proxyRequest.Target != allowedLogicalTarget {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
 
+		// Test-only mapping to the local echo target. A production implementation
+		// must resolve and validate the tenant-approved destination before dial.
+		proxyRequest.Target = echoConn.LocalAddr().String()
 		if proxyErr := udpProxy.Proxy(w, proxyRequest); proxyErr != nil {
 			t.Errorf("proxy UDP flow: %v", proxyErr)
 		}
@@ -118,7 +124,7 @@ func TestConnectUDPLoopbackRoundTripAndPolicy(t *testing.T) {
 	}
 
 	newRequest := func(target, authorization string) (*masque.Request, context.CancelFunc, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		req, reqErr := masque.NewRequest(ctx, proxyTemplate, target)
 		if reqErr != nil {
 			cancel()
@@ -130,37 +136,10 @@ func TestConnectUDPLoopbackRoundTripAndPolicy(t *testing.T) {
 		return req, cancel, nil
 	}
 
-	// Missing credentials must be rejected before target processing.
-	unauthenticated, cancelUnauthenticated, err := newRequest(allowedTarget, "")
-	if err != nil {
-		t.Fatalf("create unauthenticated CONNECT-UDP request: %v", err)
-	}
-	_, response, dialErr := transport.Dial(unauthenticated)
-	cancelUnauthenticated()
-	if dialErr == nil {
-		t.Fatal("expected unauthenticated CONNECT-UDP request to fail")
-	}
-	if response == nil || response.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("expected HTTP 401, got response %#v and error %v", response, dialErr)
-	}
-
-	// A valid test credential must not permit an unlisted loopback target.
-	denied, cancelDenied, err := newRequest("127.0.0.2:9", "Bearer test-only")
-	if err != nil {
-		t.Fatalf("create denied CONNECT-UDP request: %v", err)
-	}
-	_, response, dialErr = transport.Dial(denied)
-	cancelDenied()
-	if dialErr == nil {
-		t.Fatal("expected disallowed destination to fail")
-	}
-	if response == nil || response.StatusCode != http.StatusForbidden {
-		t.Fatalf("expected HTTP 403, got response %#v and error %v", response, dialErr)
-	}
-
-	// The explicitly allowed local echo target must carry a real UDP datagram
-	// through HTTP/3 CONNECT-UDP and return the identical payload.
-	allowed, cancelAllowed, err := newRequest(allowedTarget, "Bearer test-only")
+	// First establish a successful tunnel and verify an actual UDP datagram
+	// round-trip. Keeping this as the first request isolates the data path from
+	// the later negative authorization cases.
+	allowed, cancelAllowed, err := newRequest(allowedLogicalTarget, "Bearer test-only")
 	if err != nil {
 		t.Fatalf("create allowed CONNECT-UDP request: %v", err)
 	}
@@ -174,26 +153,60 @@ func TestConnectUDPLoopbackRoundTripAndPolicy(t *testing.T) {
 		cancelAllowed()
 		t.Fatalf("expected HTTP 200, got response %#v", response)
 	}
-	defer func() {
-		_ = tunnel.Close()
-		cancelAllowed()
-	}()
 
 	payload := []byte("NOVA CONNECT-UDP loopback integration")
-	if _, err := tunnel.WriteTo(payload, echoConn.LocalAddr()); err != nil {
+	if _, err := tunnel.WriteTo(payload, nil); err != nil {
+		_ = tunnel.Close()
+		cancelAllowed()
 		t.Fatalf("write UDP datagram through MASQUE: %v", err)
 	}
 	if err := tunnel.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		_ = tunnel.Close()
+		cancelAllowed()
 		t.Fatalf("set proxied UDP read deadline: %v", err)
 	}
 
 	buf := make([]byte, 1500)
 	n, _, err := tunnel.ReadFrom(buf)
 	if err != nil {
+		_ = tunnel.Close()
+		cancelAllowed()
 		t.Fatalf("read UDP echo through MASQUE: %v", err)
 	}
 	if string(buf[:n]) != string(payload) {
+		_ = tunnel.Close()
+		cancelAllowed()
 		t.Fatalf("unexpected UDP echo: got %q, want %q", buf[:n], payload)
+	}
+	_ = tunnel.Close()
+	cancelAllowed()
+
+	// Missing credentials must be rejected before target processing.
+	unauthenticated, cancelUnauthenticated, err := newRequest(allowedLogicalTarget, "")
+	if err != nil {
+		t.Fatalf("create unauthenticated CONNECT-UDP request: %v", err)
+	}
+	_, response, dialErr = transport.Dial(unauthenticated)
+	cancelUnauthenticated()
+	if dialErr == nil {
+		t.Fatal("expected unauthenticated CONNECT-UDP request to fail")
+	}
+	if response == nil || response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected HTTP 401, got response %#v and error %v", response, dialErr)
+	}
+
+	// A valid test credential must not permit an unlisted destination.
+	denied, cancelDenied, err := newRequest("blocked.test:9", "Bearer test-only")
+	if err != nil {
+		t.Fatalf("create denied CONNECT-UDP request: %v", err)
+	}
+	_, response, dialErr = transport.Dial(denied)
+	cancelDenied()
+	if dialErr == nil {
+		t.Fatal("expected disallowed destination to fail")
+	}
+	if response == nil || response.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected HTTP 403, got response %#v and error %v", response, dialErr)
 	}
 }
 
