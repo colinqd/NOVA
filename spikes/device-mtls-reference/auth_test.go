@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"math/big"
 	"io"
 	"net/url"
@@ -150,6 +151,17 @@ func runQUICHandshake(t *testing.T, serverTLS, clientTLSConfig *tls.Config) erro
 	}
 }
 
+func assertHandshakeRejected(t *testing.T, err error) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("invalid device credential unexpectedly completed QUIC handshake")
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("handshake test timed out instead of observing a TLS/QUIC rejection: %v", err)
+	}
+	t.Logf("observed handshake rejection: %T: %v", err, err)
+}
+
 func TestQUICInitialHandshakeDeviceMTLS(t *testing.T) {
 	pki := newTestPKI(t)
 	now := time.Now()
@@ -162,9 +174,7 @@ func TestQUICInitialHandshakeDeviceMTLS(t *testing.T) {
 	if err := runQUICHandshake(t, serverTLS, clientTLS(pki, &valid)); err != nil {
 		t.Fatalf("trusted active device certificate should complete QUIC handshake: %v", err)
 	}
-	if err := runQUICHandshake(t, serverTLS, clientTLS(pki, nil)); err == nil {
-		t.Fatal("missing client certificate unexpectedly succeeded")
-	}
+	assertHandshakeRejected(t, runQUICHandshake(t, serverTLS, clientTLS(pki, nil)))
 
 	untrustedRootKey, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	untrustedRootTemplate := &x509.Certificate{
@@ -178,14 +188,10 @@ func TestQUICInitialHandshakeDeviceMTLS(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	untrustedPKI := &testPKI{root: untrustedRoot, rootKey: untrustedRootKey}
 	untrusted := untrustedPKI.clientCert(t, "tenant-a", "device-1", now.Add(-time.Minute), now.Add(time.Hour), nil)
-	if err := runQUICHandshake(t, serverTLS, clientTLS(pki, &untrusted)); err == nil {
-		t.Fatal("untrusted client certificate unexpectedly succeeded")
-	}
+	assertHandshakeRejected(t, runQUICHandshake(t, serverTLS, clientTLS(pki, &untrusted)))
 
 	expired := pki.clientCert(t, "tenant-a", "device-1", now.Add(-2*time.Hour), now.Add(-time.Hour), nil)
-	if err := runQUICHandshake(t, serverTLS, clientTLS(pki, &expired)); err == nil {
-		t.Fatal("expired client certificate unexpectedly succeeded")
-	}
+	assertHandshakeRejected(t, runQUICHandshake(t, serverTLS, clientTLS(pki, &expired)))
 }
 
 func TestQUICRejectsRevokedUnknownAndTenantMismatch(t *testing.T) {
@@ -203,9 +209,7 @@ func TestQUICRejectsRevokedUnknownAndTenantMismatch(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			serverTLS := serverTLSFor(t, pki, tt.record)
-			if err := runQUICHandshake(t, serverTLS, clientTLS(pki, &cert)); err == nil {
-				t.Fatal("invalid device registry state unexpectedly completed handshake")
-			}
+			assertHandshakeRejected(t, runQUICHandshake(t, serverTLS, clientTLS(pki, &cert)))
 		})
 	}
 }
