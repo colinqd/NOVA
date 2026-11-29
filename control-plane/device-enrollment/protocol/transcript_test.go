@@ -17,7 +17,7 @@ func testTranscript() Transcript {
 	t.DeviceID = "device_01"
 	t.KeyID = "key_01"
 	t.Purpose = PurposeInitialEnrollment
-	t.ExpiresAtUnix = 1_800_000_000_123
+	t.ExpiresAtUnixMS = 1_800_000_000_123
 	for i := range t.ChallengeID {
 		t.ChallengeID[i] = byte(i)
 	}
@@ -115,7 +115,7 @@ func TestMarshalRejectsInvalidFields(t *testing.T) {
 		mutate func(*Transcript)
 	}{
 		{"empty audience", func(v *Transcript) { v.Audience = "" }},
-		{"oversize ID", func(v *Transcript) { v.DeviceID = string(make([]byte, maxStringBytes+1)) }},
+		{"oversize ID", func(v *Transcript) { v.DeviceID = "a" + string(make([]byte, maxIdentifierSize)) }},
 		{"NUL in ID", func(v *Transcript) { v.KeyID = "key\x00id" }},
 		{"unknown purpose", func(v *Transcript) { v.Purpose = 0x02 }},
 		{"zero expiry", func(v *Transcript) { v.ExpiresAtUnix = 0 }},
