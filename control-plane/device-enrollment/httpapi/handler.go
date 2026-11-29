@@ -27,7 +27,7 @@ var ErrInvalidHandlerConfig = errors.New("invalid enrollment HTTP handler config
 type contextKey struct{}
 
 type RateLimiter interface {
-	Allow(ctx context.Context, principal service.Principal, operation string) bool
+	Allow(ctx context.Context, principal service.Principal, operation string) (bool, error)
 }
 
 type Handler struct {
@@ -110,7 +110,12 @@ func (h *Handler) createChallenge(w http.ResponseWriter, r *http.Request, organi
 		writeError(w, http.StatusForbidden, "tenant_access_denied")
 		return
 	}
-	if !h.limiter.Allow(r.Context(), principal, "device_enrollment_challenge") {
+	allowed, err := h.limiter.Allow(r.Context(), principal, "device_enrollment_challenge")
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "rate_limiter_unavailable")
+		return
+	}
+	if !allowed {
 		writeError(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
@@ -158,7 +163,12 @@ func (h *Handler) completeEnrollment(w http.ResponseWriter, r *http.Request, org
 		writeError(w, http.StatusForbidden, "tenant_access_denied")
 		return
 	}
-	if !h.limiter.Allow(r.Context(), principal, "device_enrollment_complete") {
+	allowed, err := h.limiter.Allow(r.Context(), principal, "device_enrollment_complete")
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "rate_limiter_unavailable")
+		return
+	}
+	if !allowed {
 		writeError(w, http.StatusTooManyRequests, "rate_limited")
 		return
 	}
