@@ -45,7 +45,7 @@ CREATE TABLE device_enrollment_challenges (
   device_id UUID NOT NULL,
   key_id UUID NOT NULL,
   audience TEXT NOT NULL CHECK (length(audience) BETWEEN 1 AND 255),
-  nonce_hash BYTEA NOT NULL CHECK (octet_length(nonce_hash) = 32),
+  nonce BYTEA NOT NULL CHECK (octet_length(nonce) = 32),
   spki_sha256 BYTEA NOT NULL CHECK (octet_length(spki_sha256) = 32),
   csr_sha256 BYTEA NOT NULL CHECK (octet_length(csr_sha256) = 32),
   purpose SMALLINT NOT NULL CHECK (purpose = 1),
@@ -156,7 +156,7 @@ CREATE TABLE node_revocation_cursors (
 -- and trusted tenant-context plumbing are provisioned. Do not expose these
 -- tables to application or node roles before those policies are installed.
 COMMENT ON TABLE device_enrollment_challenges IS
-  'One-time PoP challenges. Store nonce_hash only; raw nonce is returned once and never logged.';
+  'One-time PoP challenges. Store the exact 32-byte public challenge nonce needed to reconstruct the signed transcript; never log it.';
 COMMENT ON TABLE device_certificate_issuance_jobs IS
   'Transactional outbox for idempotent CA issuance; challenge consumption and job creation must be atomic.';
 COMMENT ON TABLE organization_device_event_counters IS
