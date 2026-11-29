@@ -1,6 +1,6 @@
 # INIT-003 — QUIC / MASQUE Technical Spike
 
-**Status:** standards references are pinned in separate Go modules. CONNECT-UDP loopback and CONNECT-IP packet transport, privileged Linux TUN/UDP forwarding, and independent RFC 9484 interoperability between Rust Quinn/h3 and Go quic-go have passed on GitHub Actions. Independent CONNECT-UDP interoperability, production authentication and performance evidence remain pending.
+**Status:** standards references are pinned in separate Go modules. CONNECT-UDP and CONNECT-IP both pass independent cross-implementation interoperability; Linux TUN IPv4 UDP forwarding and the five-repetition loopback benchmark also pass in GitHub Actions. Production authentication, platform signer feasibility and realistic network-condition testing remain open.
 
 ## Objective
 Determine whether standard MASQUE over HTTP/3/QUIC meets NOVA's TCP, UDP and IP-tunneling requirements. Custom NOVA framing is not approved unless a measured standards gap remains.
@@ -31,7 +31,13 @@ Evaluate:
 - Missing test authorization returns HTTP 401.
 - A target outside the exact test allowlist returns HTTP 403 before the upstream proxy opens an outbound UDP socket.
 - Go race detector passes.
-- This is same-library client/proxy coverage; an independent RFC 9298 peer has not yet been tested.
+- Go race detector passes.
+
+**CONNECT-UDP independent implementation interoperability — passed**
+- Independent peer: `Kotodian/masque-rs` pinned to `a2ea5d62c9996f3b4bb2abae1b7758fb30fade2a`, using the Rust `quiche` implementation.
+- Its E2E client connects directly to NOVA's Go `masque-go v0.6.0 / quic-go v0.63.0` proxy; the protocol implementation is not modified (only the test launcher is adapted).
+- Four independent checks pass: successful UDP datagram round-trip, policy denial (HTTP 403), malformed URI rejection (HTTP 400), and non-CONNECT request rejection (HTTP 404).
+- This validates an independent RFC 9298 client/server interop path, not broad multi-vendor or production authentication coverage.
 
 **CONNECT-IP packet transport — passed**
 - Client and proxy establish an HTTP/3 CONNECT-IP session on IPv4 loopback.
@@ -55,10 +61,10 @@ Evaluate:
 - TUN interfaces and namespaces are test-scoped and cleaned up. The runner's default network namespace is not modified.
 
 **Scope boundaries**
-- Independent implementation interoperability is currently demonstrated for CONNECT-IP only; CONNECT-UDP still needs an independent RFC 9298 peer.
+- Independent RFC 9298 CONNECT-UDP and RFC 9484 CONNECT-IP interop both pass against independent Rust implementations. Each is currently a single independent peer; this is not a multi-vendor matrix.
 - The TUN test covers Linux IPv4 UDP forwarding only. IPv6, MTU/fragmentation, packet loss, handover, route changes and large-scale concurrency are not yet covered.
 - Synthetic test TLS certificates and bearer headers do not validate NOVA device mTLS, platform-held private keys, external signers, revocation, tenant authorization or production egress policy.
-- No throughput, latency percentile, CPU/RSS, weak-network or handover benchmark is claimed.
+- Five-repetition CONNECT-UDP loopback microbenchmark completed on GitHub Actions run [46238553040](https://github.com/colinqd/NOVA/actions/runs/46238553040). Median one-way application goodput: 64 B payload, 9.29/27.55 Mbps at 1/4 tunnels; 512 B, 71.98/199.53 Mbps; 1200 B, 153.44/414.49 Mbps. Median p95 RTT across scenarios: 0.095–0.140 ms. These are same-host loopback measurements on one 4-vCPU CI runner, not public-network performance or capacity claims. See `docs/INIT-003-BENCHMARKS.md` for methodology and limitations.
 
 ## Test matrix
 - Independent CONNECT-UDP (RFC 9298) interoperability with another MASQUE implementation.
