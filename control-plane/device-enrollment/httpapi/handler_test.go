@@ -68,6 +68,14 @@ func (l fixedLimiter) Allow(context.Context, service.Principal, string) bool {
 	return l.allow
 }
 
+func challengePathFor(principal service.Principal) string {
+	return "/v1/organizations/" + principal.OrganizationID + "/device-enrollment/challenges"
+}
+
+func completionPathFor(principal service.Principal) string {
+	return "/v1/organizations/" + principal.OrganizationID + "/device-enrollment/completions"
+}
+
 func testPrincipal() service.Principal {
 	return service.Principal{
 		OrganizationID: "11111111-1111-4111-8111-111111111111",
@@ -108,7 +116,7 @@ func TestHandlerChallengeAndCompletionFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	challengeRequest := httptest.NewRequest(http.MethodPost, challengePath, bytes.NewReader(challengeBody))
+	challengeRequest := httptest.NewRequest(http.MethodPost, challengePathFor(principal), bytes.NewReader(challengeBody))
 	challengeRequest.Header.Set("Content-Type", "application/json")
 	challengeRequest.Header.Set("Idempotency-Key", "http-api-test-001")
 	challengeRequest = challengeRequest.WithContext(WithPrincipal(challengeRequest.Context(), principal))
@@ -139,7 +147,7 @@ func TestHandlerChallengeAndCompletionFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	completionRequest := httptest.NewRequest(http.MethodPost, completionPath, bytes.NewReader(completionBody))
+	completionRequest := httptest.NewRequest(http.MethodPost, completionPathFor(principal), bytes.NewReader(completionBody))
 	completionRequest.Header.Set("Content-Type", "application/json")
 	completionRequest = completionRequest.WithContext(WithPrincipal(completionRequest.Context(), principal))
 	completionRecorder := httptest.NewRecorder()
@@ -161,7 +169,7 @@ func TestHandlerChallengeAndCompletionFlow(t *testing.T) {
 
 func TestHandlerRequiresPrincipalAndRateLimit(t *testing.T) {
 	handler, _, _, _ := testHandler(t, fixedLimiter{allow: true})
-	req := httptest.NewRequest(http.MethodPost, challengePath, bytes.NewBufferString("{}"))
+	req := httptest.NewRequest(http.MethodPost, challengePathFor(testPrincipal()), bytes.NewBufferString("{}"))
 	req.Header.Set("Content-Type", "application/json")
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, req)
@@ -170,7 +178,7 @@ func TestHandlerRequiresPrincipalAndRateLimit(t *testing.T) {
 	}
 
 	limited, _, _, _ := testHandler(t, fixedLimiter{allow: false})
-	req = httptest.NewRequest(http.MethodPost, challengePath, bytes.NewBufferString("{}"))
+	req = httptest.NewRequest(http.MethodPost, challengePathFor(testPrincipal()), bytes.NewBufferString("{}"))
 	req.Header.Set("Content-Type", "application/json")
 	req = req.WithContext(WithPrincipal(req.Context(), testPrincipal()))
 	recorder = httptest.NewRecorder()
@@ -183,7 +191,7 @@ func TestHandlerRequiresPrincipalAndRateLimit(t *testing.T) {
 func TestHandlerValidatesMethodContentTypeAndJSON(t *testing.T) {
 	handler, _, _, _ := testHandler(t, fixedLimiter{allow: true})
 	newRequest := func(method, contentType, body string) *http.Request {
-		req := httptest.NewRequest(method, challengePath, bytes.NewBufferString(body))
+		req := httptest.NewRequest(method, challengePathFor(testPrincipal()), bytes.NewBufferString(body))
 		req.Header.Set("Content-Type", contentType)
 		return req.WithContext(WithPrincipal(req.Context(), testPrincipal()))
 	}
@@ -209,6 +217,21 @@ func TestHandlerValidatesMethodContentTypeAndJSON(t *testing.T) {
 	}
 }
 
+func TestHandlerRejectsPrincipalForDifferentPathTenant(t *testing.T) {
+	handler, _, _, _ := testHandler(t, fixedLimiter{allow: true})
+	principal := testPrincipal()
+	otherOrganization := "33333333-3333-4333-8333-333333333333"
+	req := httptest.NewRequest(http.MethodPost, "/v1/organizations/"+otherOrganization+"/device-enrollment/challenges", bytes.NewBufferString("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", "tenant-mismatch")
+	req = req.WithContext(WithPrincipal(req.Context(), principal))
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("cross-tenant principal status=%d, want 403", recorder.Code)
+	}
+}
+
 func TestHandlerMapsIdempotencyConflict(t *testing.T) {
 	handler, store, _, csrDER := testHandler(t, fixedLimiter{allow: true})
 	store.idempotency["reused-key"] = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -220,7 +243,7 @@ func TestHandlerMapsIdempotencyConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := httptest.NewRequest(http.MethodPost, challengePath, bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, challengePathFor(testPrincipal()), bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Idempotency-Key", "reused-key")
 	req = req.WithContext(WithPrincipal(req.Context(), testPrincipal()))
