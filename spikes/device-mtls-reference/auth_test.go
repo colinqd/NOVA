@@ -87,6 +87,14 @@ func (p *testPKI) clientCert(t *testing.T, tenant, device string, notBefore, not
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: signer}
 }
 
+func serverTLSFor(t *testing.T, pki *testPKI, registry DeviceRegistry) *tls.Config {
+	t.Helper()
+	cfg, err := NewServerTLSConfig(pki.rootPool, registry)
+	if err != nil { t.Fatal(err) }
+	cfg.Certificates = []tls.Certificate{pki.server}
+	return cfg
+}
+
 func clientTLS(p *testPKI, cert *tls.Certificate) *tls.Config {
 	cfg := &tls.Config{
 		MinVersion: tls.VersionTLS13, NextProtos: []string{ALPN},
@@ -132,8 +140,7 @@ func TestQUICInitialHandshakeDeviceMTLS(t *testing.T) {
 	registry := DeviceRegistryMap{
 		"device-1": {TenantID: "tenant-a", DeviceID: "device-1", Active: true},
 	}
-	serverTLS, err := NewServerTLSConfig(pki.rootPool, registry)
-	if err != nil { t.Fatal(err) }
+	serverTLS := serverTLSFor(t, pki, registry)
 
 	if err := runQUICHandshake(t, serverTLS, clientTLS(pki, &valid)); err != nil {
 		t.Fatalf("trusted active device certificate should complete QUIC handshake: %v", err)
@@ -178,8 +185,7 @@ func TestQUICRejectsRevokedUnknownAndTenantMismatch(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			serverTLS, err := NewServerTLSConfig(pki.rootPool, tt.record)
-			if err != nil { t.Fatal(err) }
+			serverTLS := serverTLSFor(t, pki, tt.record)
 			if err := runQUICHandshake(t, serverTLS, clientTLS(pki, &cert)); err == nil {
 				t.Fatal("invalid device registry state unexpectedly completed handshake")
 			}
@@ -197,10 +203,9 @@ func TestOpaqueCryptoSignerAndZeroRTTDisabled(t *testing.T) {
 	if _, ok := cert.PrivateKey.(crypto.Signer); !ok {
 		t.Fatal("client private key must be provided through crypto.Signer")
 	}
-	serverTLS, err := NewServerTLSConfig(pki.rootPool, DeviceRegistryMap{
+	serverTLS := serverTLSFor(t, pki, DeviceRegistryMap{
 		"device-3": {TenantID: "tenant-a", DeviceID: "device-3", Active: true},
 	})
-	if err != nil { t.Fatal(err) }
 	if err := runQUICHandshake(t, serverTLS, clientTLS(pki, &cert)); err != nil {
 		t.Fatalf("crypto.Signer-backed device credential failed: %v", err)
 	}
