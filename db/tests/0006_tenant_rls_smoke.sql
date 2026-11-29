@@ -1,0 +1,134 @@
+-- Smoke tests for migration 0006. Run as the PostgreSQL migration owner.
+\set ON_ERROR_STOP on
+
+INSERT INTO organizations (id, name, kind, status) VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'rls-tenant-a', 'personal', 'active'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'rls-tenant-b', 'personal', 'active');
+INSERT INTO users (id, email, status) VALUES
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'rls-a@example.test', 'active'),
+  ('bbbbbbbb-0000-4000-8000-000000000002', 'rls-b@example.test', 'active');
+INSERT INTO memberships (organization_id, user_id, role, status) VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'aaaaaaaa-0000-4000-8000-000000000001', 'owner', 'active'),
+  ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'bbbbbbbb-0000-4000-8000-000000000002', 'owner', 'active');
+INSERT INTO devices (id, user_id, organization_id, platform, public_key, status) VALUES
+  ('aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa', 'aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'linux', decode('010203', 'hex'), 'active'),
+  ('bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb', 'bbbbbbbb-0000-4000-8000-000000000002', 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'linux', decode('040506', 'hex'), 'active');
+INSERT INTO user_identities (user_id, issuer, subject, status) VALUES
+  ('aaaaaaaa-0000-4000-8000-000000000001', 'https://issuer.example.test/', 'rls-a', 'active'),
+  ('bbbbbbbb-0000-4000-8000-000000000002', 'https://issuer.example.test/', 'rls-b', 'active');
+
+-- API role: no tenant context sees no tenant rows.
+SET ROLE nova_api;
+BEGIN;
+SELECT set_config('nova.organization_id', '', true);
+SELECT set_config('nova.user_id', '', true);
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM devices) <> 0 THEN
+    RAISE EXCEPTION 'RLS leak: API role saw devices without tenant context';
+  END IF;
+END
+$$;
+
+-- Tenant A sees only A, and cannot read or write tenant B.
+SELECT set_config('nova.organization_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
+SELECT set_config('nova.user_id', 'aaaaaaaa-0000-4000-8000-000000000001', true);
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM devices) <> 1 THEN
+    RAISE EXCEPTION 'RLS failure: tenant A should see exactly one device';
+  END IF;
+  IF EXISTS (SELECT 1 FROM devices WHERE id = 'bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb') THEN
+    RAISE EXCEPTION 'RLS leak: tenant A saw tenant B device';
+  END IF;
+  BEGIN
+    INSERT INTO devices (id, user_id, organization_id, platform, public_key, status)
+    VALUES ('aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa',
+      'aaaaaaaa-0000-4000-8000-000000000001',
+      'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'linux', decode('070809', 'hex'), 'pending');
+    RAISE EXCEPTION 'RLS failure: cross-tenant insert unexpectedly succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END
+$$;
+COMMIT;
+RESET ROLE;
+
+-- AuthN is read-only and can resolve an active subject before tenant context.
+SET ROLE nova_authn;
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM user_identities WHERE subject IN ('rls-a', 'rls-b')) <> 2 THEN
+    RAISE EXCEPTION 'AuthN role cannot resolve active identities';
+  END IF;
+  IF (SELECT count(*) FROM memberships WHERE status = 'active') < 2 THEN
+    RAISE EXCEPTION 'AuthN role cannot resolve active memberships';
+  END IF;
+END
+$$;
+RESET ROLE;
+
+-- The rate limiter can access only the current organization/user bucket.
+SET ROLE nova_rate_limiter;
+BEGIN;
+SELECT set_config('nova.organization_id', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', true);
+SELECT set_config('nova.user_id', 'aaaaaaaa-0000-4000-8000-000000000001', true);
+INSERT INTO api_rate_limit_buckets
+  (organization_id, user_id, operation, window_start, request_count, expires_at)
+VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+   'aaaaaaaa-0000-4000-8000-000000000001',
+   'rls-smoke', date_bin('1 minute', clock_timestamp(), 'epoch'::timestamptz), 1,
+   date_bin('1 minute', clock_timestamp(), 'epoch'::timestamptz) + interval '2 hours');
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM api_rate_limit_buckets WHERE operation = 'rls-smoke') <> 1 THEN
+    RAISE EXCEPTION 'rate limiter cannot see own bucket';
+  END IF;
+  BEGIN
+    INSERT INTO api_rate_limit_buckets
+      (organization_id, user_id, operation, window_start, request_count, expires_at)
+    VALUES
+      ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+       'bbbbbbbb-0000-4000-8000-000000000002',
+       'rls-smoke', date_bin('1 minute', clock_timestamp(), 'epoch'::timestamptz), 1,
+       date_bin('1 minute', clock_timestamp(), 'epoch'::timestamptz) + interval '2 hours');
+    RAISE EXCEPTION 'RLS failure: cross-tenant rate bucket insert succeeded';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+END
+$$;
+COMMIT;
+RESET ROLE;
+
+-- Worker queue is intentionally cross-tenant, but API cannot select it.
+SET ROLE nova_ca_worker;
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM devices) <> 2 THEN
+    RAISE EXCEPTION 'CA worker should see both tenant devices';
+  END IF;
+END
+$$;
+RESET ROLE;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter')
+      AND (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole)
+  ) THEN
+    RAISE EXCEPTION 'runtime role has a privileged PostgreSQL attribute';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM pg_roles
+    WHERE rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter')
+      AND rolcanlogin
+  ) THEN
+    RAISE EXCEPTION 'runtime group role must not have LOGIN';
+  END IF;
+END
+$$;

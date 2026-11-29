@@ -1,0 +1,197 @@
+-- INIT-007: tenant row-level security and least-privilege runtime roles.
+--
+-- Roles are NOLOGIN groups. Deployment provisions separate LOGIN principals
+-- and grants them membership in exactly one runtime group. The migration
+-- executor must have CREATEROLE; it must never be used by the application.
+BEGIN;
+
+DO $roles$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nova_api') THEN
+    CREATE ROLE nova_api NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nova_authn') THEN
+    CREATE ROLE nova_authn NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nova_ca_worker') THEN
+    CREATE ROLE nova_ca_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nova_rate_limiter') THEN
+    CREATE ROLE nova_rate_limiter NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+  END IF;
+END
+$roles$;
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO nova_api, nova_authn, nova_ca_worker, nova_rate_limiter;
+
+-- AuthN resolves verified (issuer, subject) to an active NOVA user and
+-- membership before an API transaction has established tenant context.
+GRANT SELECT ON user_identities, users, memberships, organizations TO nova_authn;
+GRANT SELECT ON organizations, memberships TO nova_api;
+GRANT SELECT ON users TO nova_api;
+GRANT INSERT, SELECT, UPDATE, DELETE ON devices, device_keys,
+  device_enrollment_challenges, device_state_events,
+  organization_device_event_counters TO nova_api;
+GRANT INSERT ON device_certificate_issuance_jobs TO nova_api;
+GRANT SELECT, INSERT, UPDATE, DELETE ON api_rate_limit_buckets TO nova_rate_limiter;
+
+-- The CA worker operates from a cross-tenant outbox queue. It receives only
+-- the tables needed to claim jobs, issue certificates and activate devices.
+GRANT SELECT, UPDATE ON device_certificate_issuance_jobs TO nova_ca_worker;
+GRANT SELECT, INSERT, UPDATE ON device_certificates, devices, device_keys,
+  device_state_events, organization_device_event_counters,
+  device_enrollment_challenges TO nova_ca_worker;
+GRANT SELECT ON organizations, nodes, node_revocation_cursors TO nova_ca_worker;
+GRANT UPDATE ON node_revocation_cursors TO nova_ca_worker;
+
+-- Tenant-scoped tables. FORCE ensures table owners are subject to policies;
+-- superusers and BYPASSRLS roles remain privileged and must never be runtime roles.
+DO $rls$
+DECLARE
+  table_name TEXT;
+BEGIN
+  FOREACH table_name IN ARRAY ARRAY[
+    'organizations',
+    'memberships',
+    'users',
+    'user_identities',
+    'devices',
+    'device_keys',
+    'device_enrollment_challenges',
+    'device_certificate_issuance_jobs',
+    'device_certificates',
+    'organization_device_event_counters',
+    'device_state_events',
+    'node_revocation_cursors',
+    'tenant_policies',
+    'usage_events',
+    'audit_events',
+    'subscriptions',
+    'api_rate_limit_buckets'
+  ] LOOP
+    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', table_name);
+    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', table_name);
+  END LOOP;
+END
+$rls$;
+
+-- Tenant context is transaction-local. Missing/empty context matches no rows.
+CREATE POLICY organizations_tenant_api ON organizations
+  FOR SELECT TO nova_api
+  USING (id = nullif(current_setting('nova.organization_id', true), '')::uuid);
+CREATE POLICY organizations_tenant_authn ON organizations
+  FOR SELECT TO nova_authn
+  USING (status = 'active');
+
+CREATE POLICY memberships_tenant_api ON memberships
+  FOR SELECT TO nova_api
+  USING (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid);
+CREATE POLICY memberships_authn ON memberships
+  FOR SELECT TO nova_authn
+  USING (status = 'active');
+
+CREATE POLICY users_self_api ON users
+  FOR SELECT TO nova_api
+  USING (id = nullif(current_setting('nova.user_id', true), '')::uuid);
+CREATE POLICY users_active_authn ON users
+  FOR SELECT TO nova_authn
+  USING (status = 'active');
+CREATE POLICY user_identities_authn ON user_identities
+  FOR SELECT TO nova_authn
+  USING (status = 'active');
+
+CREATE POLICY devices_tenant_api ON devices
+  FOR ALL TO nova_api
+  USING (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid)
+  WITH CHECK (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid);
+CREATE POLICY devices_tenant_worker ON devices
+  FOR ALL TO nova_ca_worker USING (true) WITH CHECK (true);
+
+CREATE POLICY device_keys_tenant_api ON device_keys
+  FOR ALL TO nova_api
+  USING (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid)
+  WITH CHECK (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid);
+CREATE POLICY device_keys_tenant_worker ON device_keys
+  FOR ALL TO nova_ca_worker USING (true) WITH CHECK (true);
+
+CREATE POLICY challenges_tenant_api ON device_enrollment_challenges
+  FOR ALL TO nova_api
+  USING (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid)
+  WITH CHECK (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid);
+CREATE POLICY challenges_tenant_worker ON device_enrollment_challenges
+  FOR ALL TO nova_ca_worker USING (true) WITH CHECK (true);
+
+CREATE POLICY issuance_jobs_api_enqueue ON device_certificate_issuance_jobs
+  FOR INSERT TO nova_api
+  WITH CHECK (EXISTS (
+    SELECT 1 FROM device_enrollment_challenges c
+    WHERE c.challenge_id = device_certificate_issuance_jobs.challenge_id
+      AND c.organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid
+  ));
+CREATE POLICY issuance_jobs_worker ON device_certificate_issuance_jobs
+  FOR ALL TO nova_ca_worker USING (true) WITH CHECK (true);
+
+CREATE POLICY certificates_worker ON device_certificates
+  FOR ALL TO nova_ca_worker USING (true) WITH CHECK (true);
+
+CREATE POLICY event_counters_api ON organization_device_event_counters
+  FOR ALL TO nova_api
+  USING (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid)
+  WITH CHECK (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid);
+CREATE POLICY event_counters_worker ON organization_device_event_counters
+  FOR ALL TO nova_ca_worker USING (true) WITH CHECK (true);
+
+CREATE POLICY device_events_api ON device_state_events
+  FOR ALL TO nova_api
+  USING (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid)
+  WITH CHECK (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid);
+CREATE POLICY device_events_worker ON device_state_events
+  FOR ALL TO nova_ca_worker USING (true) WITH CHECK (true);
+
+CREATE POLICY revocation_cursors_worker ON node_revocation_cursors
+  FOR ALL TO nova_ca_worker USING (true) WITH CHECK (true);
+
+CREATE POLICY tenant_policies_tenant_api ON tenant_policies
+  FOR ALL TO nova_api
+  USING (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid)
+  WITH CHECK (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid);
+
+CREATE POLICY usage_events_tenant_api ON usage_events
+  FOR ALL TO nova_api
+  USING (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid)
+  WITH CHECK (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid);
+
+CREATE POLICY audit_events_tenant_api ON audit_events
+  FOR ALL TO nova_api
+  USING (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid)
+  WITH CHECK (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid);
+
+CREATE POLICY subscriptions_tenant_api ON subscriptions
+  FOR ALL TO nova_api
+  USING (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid)
+  WITH CHECK (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid);
+
+CREATE POLICY rate_limits_tenant_limiter ON api_rate_limit_buckets
+  FOR ALL TO nova_rate_limiter
+  USING (
+    organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid
+    AND user_id = nullif(current_setting('nova.user_id', true), '')::uuid
+  )
+  WITH CHECK (
+    organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid
+    AND user_id = nullif(current_setting('nova.user_id', true), '')::uuid
+  );
+
+-- Explicitly document that unclassified global tables have no runtime grants.
+COMMENT ON ROLE nova_api IS
+  'NOLOGIN tenant API group. Use a dedicated LOGIN principal; set nova.organization_id and nova.user_id transaction-locally. Never grant BYPASSRLS.';
+COMMENT ON ROLE nova_authn IS
+  'NOLOGIN authentication resolver group; read-only access to active identity and membership records.';
+COMMENT ON ROLE nova_ca_worker IS
+  'NOLOGIN CA issuance worker group; cross-tenant queue access is intentional and isolated from API credentials.';
+COMMENT ON ROLE nova_rate_limiter IS
+  'NOLOGIN rate limiter group; may access only the caller-scoped rate bucket rows.';
+
+COMMIT;
