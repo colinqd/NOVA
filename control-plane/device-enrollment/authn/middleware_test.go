@@ -120,6 +120,42 @@ func TestMiddlewareRejectsInactiveTenantMembership(t *testing.T) {
 	}
 }
 
+func TestMiddlewareReturnsServiceUnavailableForVerifierOrResolverOutage(t *testing.T) {
+	orgID := "11111111-1111-4111-8111-111111111111"
+	verifier := &fakeVerifier{err: ErrTokenVerifierUnavailable}
+	resolver := &fakeResolver{}
+	middleware, err := NewMiddleware(verifier, resolver, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/v1/organizations/"+orgID+"/device-enrollment/challenges", nil)
+	request.Header.Set("Authorization", "Bearer valid-token")
+	recorder := httptest.NewRecorder()
+	middleware.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("verifier outage request reached next handler")
+	})).ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("verifier outage status=%d, want 503", recorder.Code)
+	}
+
+	verifier.err = nil
+	verifier.identity = VerifiedIdentity{Issuer: "https://idp.example.test/", Subject: "sub-1"}
+	resolver.err = errors.New("database unavailable")
+	middleware, err = NewMiddleware(verifier, resolver, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request = httptest.NewRequest(http.MethodPost, "/v1/organizations/"+orgID+"/device-enrollment/challenges", nil)
+	request.Header.Set("Authorization", "Bearer valid-token")
+	recorder = httptest.NewRecorder()
+	middleware.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("resolver outage request reached next handler")
+	})).ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("resolver outage status=%d, want 503", recorder.Code)
+	}
+}
+
 func TestMiddlewareRejectsInvalidTenantPath(t *testing.T) {
 	verifier := &fakeVerifier{identity: VerifiedIdentity{Issuer: "https://idp.example.test/", Subject: "sub-1"}}
 	resolver := &fakeResolver{}
