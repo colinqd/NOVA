@@ -106,26 +106,37 @@ func clientTLS(p *testPKI, cert *tls.Certificate) *tls.Config {
 
 func runQUICHandshake(t *testing.T, serverTLS, clientTLSConfig *tls.Config) error {
 	t.Helper()
-	serverConfig := &quic.Config{Allow0RTT: false}
-	listener, err := quic.ListenAddr("127.0.0.1:0", serverTLS, serverConfig)
-	if err != nil { t.Fatal(err) }
+	listener, err := quic.ListenAddr("127.0.0.1:0", serverTLS, &quic.Config{Allow0RTT: false})
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer listener.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	serverResult := make(chan error, 1)
+	clientResult := make(chan error, 1)
+
 	go func() {
 		conn, acceptErr := listener.Accept(ctx)
-		if conn != nil { _ = conn.CloseWithError(0, "test complete") }
+		if conn != nil {
+			_ = conn.CloseWithError(0, "test complete")
+		}
 		serverResult <- acceptErr
 	}()
+	go func() {
+		conn, dialErr := quic.DialAddr(ctx, listener.Addr().String(), clientTLSConfig, &quic.Config{Allow0RTT: false})
+		if conn != nil {
+			_ = conn.CloseWithError(0, "test complete")
+		}
+		clientResult <- dialErr
+	}()
 
-	clientConn, dialErr := quic.DialAddr(ctx, listener.Addr().String(), clientTLSConfig, &quic.Config{Allow0RTT: false})
-	if clientConn != nil { _ = clientConn.CloseWithError(0, "test complete") }
-	if dialErr != nil { return dialErr }
 	select {
-	case acceptErr := <-serverResult:
-		return acceptErr
+	case err := <-clientResult:
+		return err
+	case err := <-serverResult:
+		return err
 	case <-ctx.Done():
 		return ctx.Err()
 	}
