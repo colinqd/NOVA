@@ -213,6 +213,59 @@ WHERE request_id = $1 AND action = 'certificate_issued'
 	if eventCount != 1 {
 		t.Fatalf("certificate_issued event count = %d, want 1", eventCount)
 	}
+	// Exercise lease recovery and retry state transitions using a second
+	// pending job. A crashed worker's expired lease must be reclaimable.
+	retryKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retryCSR, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
+		Subject: pkix.Name{CommonName: "ignored"},
+	}, retryKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retryChallenge, err := enrollment.CreateChallenge(ctx, principal, "linux", retryCSR, "lease-recovery-integration-002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	retryDigest := sha256.Sum256(retryChallenge.Transcript)
+	retryProof, err := ecdsa.SignASN1(rand.Reader, retryKey, retryDigest[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := enrollment.CompleteEnrollment(ctx, principal, retryChallenge.ChallengeID, retryCSR, retryProof); err != nil {
+		t.Fatal(err)
+	}
+	firstClaim, found, err := persistence.ClaimNext(ctx, "crashed-worker", time.Millisecond)
+	if err != nil || !found {
+		t.Fatalf("first lease claim: found=%v err=%v", found, err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	reclaimed, found, err := persistence.ClaimNext(ctx, "recovery-worker", time.Minute)
+	if err != nil || !found || reclaimed.ID != firstClaim.ID || reclaimed.Attempts != firstClaim.Attempts+1 {
+		t.Fatalf("expired lease reclaim: found=%v attempts=%d err=%v", found, reclaimed.Attempts, err)
+	}
+	if err := persistence.MarkRetryable(ctx, reclaimed.ID, "recovery-worker", "test_retry", time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	retried, found, err := persistence.ClaimNext(ctx, "terminal-worker", time.Minute)
+	if err != nil || !found || retried.ID != firstClaim.ID || retried.Attempts != reclaimed.Attempts+1 {
+		t.Fatalf("retryable job claim: found=%v attempts=%d err=%v", found, retried.Attempts, err)
+	}
+	if err := persistence.MarkTerminal(ctx, retried.ID, "terminal-worker", "test_terminal"); err != nil {
+		t.Fatal(err)
+	}
+	var terminalStatus string
+	var leaseOwner *string
+	if err := pool.QueryRow(ctx, "SELECT status, lease_owner FROM device_certificate_issuance_jobs WHERE id::text = $1", retried.ID.String()).Scan(&terminalStatus, &leaseOwner); err != nil {
+		t.Fatal(err)
+	}
+	if terminalStatus != "terminal_failed" || leaseOwner != nil {
+		t.Fatalf("terminal job lease state invalid: status=%s lease_owner=%v", terminalStatus, leaseOwner)
+	}
+
 }
 
 func createWorkerTestPrincipal(t *testing.T, ctx context.Context, pool *pgxpool.Pool) service.Principal {
