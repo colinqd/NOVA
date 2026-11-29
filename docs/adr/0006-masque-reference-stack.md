@@ -22,10 +22,11 @@ This is an experimental compatibility boundary, not a final commitment to separa
 
 ## Current evidence
 - CONNECT-UDP: loopback UDP datagram round-trip through HTTP/3 CONNECT-UDP; test authorization rejection; exact destination allowlist rejection before outbound socket creation; race detector pass.
-- CONNECT-IP: address assignment and route capsules exchanged over CONNECT-IP; synthetic IPv4 packet delivered through the QUIC DATAGRAM path; TTL decrement and IPv4 header checksum verified; race detector pass.
+- CONNECT-IP library packet test: address assignment and route capsules; synthetic IPv4 packet carried over QUIC DATAGRAM; TTL decrement and IPv4 header checksum verified; race detector pass.
+- CONNECT-IP Linux TUN: privileged CI creates two temporary network namespaces and TUN devices, routes a kernel-generated UDP request through CONNECT-IP, and returns the echoed UDP response to the client socket. Test cleanup removes temporary interfaces/namespaces.
 - Repository contract CI also passes on the current PR head.
 
-These are same-library tests, not independent implementation interoperability. CONNECT-IP does not yet create a TUN device or change operating-system routes. The synthetic TLS certificates and test bearer tokens do not prove NOVA device mTLS, hardware-backed external signers, revocation, tenant policy or billing/metering behavior.
+The protocol tests use upstream client/proxy packages in the same test suite, not an independent implementation. The Linux test covers IPv4 UDP only. The synthetic TLS certificates and bearer tokens do not prove NOVA device mTLS, hardware-backed external signers, revocation, tenant policy or billing/metering behavior.
 
 ## Constraints
 - A standards proxy is not a secure commercial service by itself. NOVA must enforce mTLS/device identity, tenant policy, egress restrictions, quotas, revocation and privacy-preserving metering.
