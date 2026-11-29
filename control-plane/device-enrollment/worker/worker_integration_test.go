@@ -34,15 +34,15 @@ func newEphemeralIntegrationCA(t *testing.T) *ephemeralIntegrationCA {
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject: pkix.Name{CommonName: "NOVA integration test CA"},
-		NotBefore: now.Add(-time.Hour),
-		NotAfter: now.Add(365 * 24 * time.Hour),
-		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "NOVA integration test CA"},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 		BasicConstraintsValid: true,
-		IsCA: true,
-		MaxPathLenZero: true,
-		SignatureAlgorithm: x509.ECDSAWithSHA256,
+		IsCA:                  true,
+		MaxPathLenZero:        true,
+		SignatureAlgorithm:    x509.ECDSAWithSHA256,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
@@ -72,26 +72,26 @@ func (ca *ephemeralIntegrationCA) IssueDeviceCertificate(_ context.Context, requ
 		return worker.IssuedCertificate{}, err
 	}
 	template := &x509.Certificate{
-		SerialNumber: serial,
-		Subject: pkix.Name{CommonName: "NOVA device"},
-		NotBefore: request.NotBefore,
-		NotAfter: request.NotAfter,
-		KeyUsage: x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: "NOVA device"},
+		NotBefore:             request.NotBefore,
+		NotAfter:              request.NotAfter,
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 		BasicConstraintsValid: true,
-		IsCA: false,
-		SignatureAlgorithm: x509.ECDSAWithSHA256,
-		URIs: []*url.URL{uri},
+		IsCA:                  false,
+		SignatureAlgorithm:    x509.ECDSAWithSHA256,
+		URIs:                  []*url.URL{uri},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, ca.cert, publicKey, ca.key)
 	if err != nil {
 		return worker.IssuedCertificate{}, err
 	}
 	return worker.IssuedCertificate{
-		DER: der,
+		DER:                  der,
 		IssuerCertificateDER: ca.cert.Raw,
-		IssuerID: "ephemeral-postgres-test-ca",
-		ProfileVersion: worker.DeviceCertificateProfileV1,
+		IssuerID:             "ephemeral-postgres-test-ca",
+		ProfileVersion:       worker.DeviceCertificateProfileV1,
 	}, nil
 }
 
@@ -125,7 +125,7 @@ func TestPostgresEnrollmentToCertificateActivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	csrDER, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
-		Subject: pkix.Name{CommonName: "untrusted-client-requested-name"},
+		Subject:  pkix.Name{CommonName: "untrusted-client-requested-name"},
 		DNSNames: []string{"untrusted.example.invalid"},
 	}, deviceKey)
 	if err != nil {
@@ -151,11 +151,11 @@ func TestPostgresEnrollmentToCertificateActivation(t *testing.T) {
 
 	issuer := newEphemeralIntegrationCA(t)
 	certificateWorker, err := worker.New(persistence, issuer, worker.Config{
-		WorkerID: "integration-worker-1",
-		LeaseDuration: time.Minute,
+		WorkerID:       "integration-worker-1",
+		LeaseDuration:  time.Minute,
 		CertificateTTL: 24 * time.Hour,
-		MaxAttempts: 3,
-		RetryBase: time.Second,
+		MaxAttempts:    3,
+		RetryBase:      time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)

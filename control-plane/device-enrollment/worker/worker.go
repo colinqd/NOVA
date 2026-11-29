@@ -16,11 +16,11 @@ import (
 )
 
 const (
-	DefaultLeaseDuration = 2 * time.Minute
-	DefaultRetryBase      = 10 * time.Second
-	MaxLeaseDuration      = 10 * time.Minute
-	MaxCertificateTTL     = 7 * 24 * time.Hour
-	MaxCertificateDER     = 32 * 1024
+	DefaultLeaseDuration       = 2 * time.Minute
+	DefaultRetryBase           = 10 * time.Second
+	MaxLeaseDuration           = 10 * time.Minute
+	MaxCertificateTTL          = 7 * 24 * time.Hour
+	MaxCertificateDER          = 32 * 1024
 	DeviceCertificateProfileV1 = "nova-device-client-v1"
 )
 
@@ -143,11 +143,11 @@ func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
 	now := w.now().UTC().Truncate(time.Second)
 	request := IssueRequest{
 		OrganizationID: job.OrganizationID,
-		DeviceID: job.DeviceID,
-		KeyID: job.KeyID,
-		SPKIDER: append([]byte(nil), job.SPKIDER...),
-		NotBefore: now.Add(-30 * time.Second),
-		NotAfter: now.Add(w.certificateTTL),
+		DeviceID:       job.DeviceID,
+		KeyID:          job.KeyID,
+		SPKIDER:        append([]byte(nil), job.SPKIDER...),
+		NotBefore:      now.Add(-30 * time.Second),
+		NotAfter:       now.Add(w.certificateTTL),
 	}
 	issued, err := w.issuer.IssueDeviceCertificate(ctx, request)
 	if err != nil {
@@ -250,20 +250,19 @@ func validateIssuedCertificate(job Job, request IssueRequest, issued IssuedCerti
 		return CertificateRecord{}, ErrIssuerProfile
 	}
 	return CertificateRecord{
-		DER: append([]byte(nil), issued.DER...),
-		IssuerID: issued.IssuerID,
-		SerialNumber: leaf.SerialNumber.String(),
+		DER:            append([]byte(nil), issued.DER...),
+		IssuerID:       issued.IssuerID,
+		SerialNumber:   leaf.SerialNumber.String(),
 		ProfileVersion: issued.ProfileVersion,
-		NotBefore: leaf.NotBefore.UTC(),
-		NotAfter: leaf.NotAfter.UTC(),
+		NotBefore:      leaf.NotBefore.UTC(),
+		NotAfter:       leaf.NotAfter.UTC(),
 	}, nil
 }
 
 func deviceURI(organizationID, deviceID string) string {
 	return (&url.URL{
 		Scheme: "spiffe",
-		Host: "device.nova",
-		Path: fmt.Sprintf("/tenant/%s/device/%s", organizationID, deviceID),
+		Host:   "device.nova",
+		Path:   fmt.Sprintf("/tenant/%s/device/%s", organizationID, deviceID),
 	}).String()
 }
-

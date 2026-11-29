@@ -58,10 +58,10 @@ func (m *memoryStore) CompleteIssuance(_ context.Context, _ service.ID, _ string
 }
 
 type testCA struct {
-	key      *ecdsa.PrivateKey
-	cert     *x509.Certificate
-	err      error
-	badSAN   bool
+	key    *ecdsa.PrivateKey
+	cert   *x509.Certificate
+	err    error
+	badSAN bool
 }
 
 func newTestCA(t *testing.T) *testCA {
@@ -72,15 +72,15 @@ func newTestCA(t *testing.T) *testCA {
 	}
 	now := time.Now().UTC().Truncate(time.Second)
 	template := &x509.Certificate{
-		SerialNumber: big.NewInt(1),
-		Subject: pkix.Name{CommonName: "NOVA test CA"},
-		NotBefore: now.Add(-time.Hour),
-		NotAfter: now.Add(365 * 24 * time.Hour),
-		KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "NOVA test CA"},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(365 * 24 * time.Hour),
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 		BasicConstraintsValid: true,
-		IsCA: true,
-		MaxPathLenZero: true,
-		SignatureAlgorithm: x509.ECDSAWithSHA256,
+		IsCA:                  true,
+		MaxPathLenZero:        true,
+		SignatureAlgorithm:    x509.ECDSAWithSHA256,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
@@ -117,26 +117,26 @@ func (ca *testCA) IssueDeviceCertificate(_ context.Context, request IssueRequest
 		return IssuedCertificate{}, err
 	}
 	template := &x509.Certificate{
-		SerialNumber: serial,
-		Subject: pkix.Name{CommonName: "NOVA device"},
-		NotBefore: request.NotBefore,
-		NotAfter: request.NotAfter,
-		KeyUsage: x509.KeyUsageDigitalSignature,
-		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
+		SerialNumber:          serial,
+		Subject:               pkix.Name{CommonName: "NOVA device"},
+		NotBefore:             request.NotBefore,
+		NotAfter:              request.NotAfter,
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 		BasicConstraintsValid: true,
-		IsCA: false,
-		SignatureAlgorithm: x509.ECDSAWithSHA256,
-		URIs: []*url.URL{uri},
+		IsCA:                  false,
+		SignatureAlgorithm:    x509.ECDSAWithSHA256,
+		URIs:                  []*url.URL{uri},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, ca.cert, publicKey, ca.key)
 	if err != nil {
 		return IssuedCertificate{}, err
 	}
 	return IssuedCertificate{
-		DER: der,
+		DER:                  der,
 		IssuerCertificateDER: ca.cert.Raw,
-		IssuerID: "ephemeral-test-ca",
-		ProfileVersion: DeviceCertificateProfileV1,
+		IssuerID:             "ephemeral-test-ca",
+		ProfileVersion:       DeviceCertificateProfileV1,
 	}, nil
 }
 
@@ -151,12 +151,12 @@ func newTestJob(t *testing.T) Job {
 		t.Fatal(err)
 	}
 	return Job{
-		ID: newID(t),
-		ChallengeID: newID(t),
+		ID:             newID(t),
+		ChallengeID:    newID(t),
 		OrganizationID: "11111111-1111-4111-8111-111111111111",
-		DeviceID: "22222222-2222-4222-8222-222222222222",
-		KeyID: "33333333-3333-4333-8333-333333333333",
-		SPKIDER: spki,
+		DeviceID:       "22222222-2222-4222-8222-222222222222",
+		KeyID:          "33333333-3333-4333-8333-333333333333",
+		SPKIDER:        spki,
 	}
 }
 
@@ -174,11 +174,11 @@ func newID(t *testing.T) service.ID {
 func newWorker(t *testing.T, store *memoryStore, issuer Issuer) *Worker {
 	t.Helper()
 	w, err := New(store, issuer, Config{
-		WorkerID: "test-worker-1",
-		LeaseDuration: time.Minute,
+		WorkerID:       "test-worker-1",
+		LeaseDuration:  time.Minute,
 		CertificateTTL: 24 * time.Hour,
-		MaxAttempts: 3,
-		RetryBase: 10 * time.Second,
+		MaxAttempts:    3,
+		RetryBase:      10 * time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -90,13 +90,13 @@ WHERE c.challenge_id = $1
 		return worker.Job{}, false, err
 	}
 	return worker.Job{
-		ID: jobID,
-		ChallengeID: challengeID,
+		ID:             jobID,
+		ChallengeID:    challengeID,
 		OrganizationID: organizationID,
-		DeviceID: deviceID,
-		KeyID: keyID,
-		SPKIDER: append([]byte(nil), spkiDER...),
-		Attempts: attempts,
+		DeviceID:       deviceID,
+		KeyID:          keyID,
+		SPKIDER:        append([]byte(nil), spkiDER...),
+		Attempts:       attempts,
 	}, true, nil
 }
 
