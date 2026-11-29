@@ -217,6 +217,21 @@ func TestHandlerValidatesMethodContentTypeAndJSON(t *testing.T) {
 	}
 }
 
+func TestHandlerRejectsPrincipalForDifferentPathTenant(t *testing.T) {
+	handler, _, _, _ := testHandler(t, fixedLimiter{allow: true})
+	principal := testPrincipal()
+	otherOrganization := "33333333-3333-4333-8333-333333333333"
+	req := httptest.NewRequest(http.MethodPost, "/v1/organizations/"+otherOrganization+"/device-enrollment/challenges", bytes.NewBufferString("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", "tenant-mismatch")
+	req = req.WithContext(WithPrincipal(req.Context(), principal))
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("cross-tenant principal status=%d, want 403", recorder.Code)
+	}
+}
+
 func TestHandlerMapsIdempotencyConflict(t *testing.T) {
 	handler, store, _, csrDER := testHandler(t, fixedLimiter{allow: true})
 	store.idempotency["reused-key"] = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
