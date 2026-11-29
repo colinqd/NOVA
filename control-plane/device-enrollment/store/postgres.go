@@ -401,7 +401,6 @@ WHERE o.id = $1
   AND o.status = 'active'
   AND m.status = 'active'
   AND u.status = 'active'
-FOR SHARE OF o, m, u
 `, orgUUID, userUUID).Scan(&one)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.ErrEnrollmentRejected
