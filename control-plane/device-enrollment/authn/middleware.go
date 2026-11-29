@@ -15,7 +15,10 @@ import (
 
 const maxBearerTokenLength = 8192
 
-var ErrInvalidMiddlewareConfig = errors.New("invalid enrollment authentication middleware configuration")
+var (
+	ErrInvalidMiddlewareConfig = errors.New("invalid enrollment authentication middleware configuration")
+	ErrTokenVerifierUnavailable = errors.New("access token verifier temporarily unavailable")
+)
 
 type VerifiedIdentity struct {
 	Issuer  string
@@ -92,6 +95,10 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		identity, err := m.verifier.VerifyAccessToken(r.Context(), parts[1])
+		if errors.Is(err, ErrTokenVerifierUnavailable) {
+			writeAuthError(w, http.StatusServiceUnavailable, "authentication_unavailable")
+			return
+		}
 		if err != nil || len(identity.Issuer) == 0 || len(identity.Issuer) > 512 ||
 			len(identity.Subject) == 0 || len(identity.Subject) > 255 {
 			w.Header().Set("WWW-Authenticate", "Bearer")
@@ -99,7 +106,15 @@ func (m *Middleware) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		principal, err := m.resolver.ResolvePrincipal(r.Context(), identity.Issuer, identity.Subject, organizationID)
-		if err != nil || principal.OrganizationID != organizationID || principal.UserID == "" {
+		if errors.Is(err, service.ErrEnrollmentRejected) {
+			writeAuthError(w, http.StatusForbidden, "tenant_access_denied")
+			return
+		}
+		if err != nil {
+			writeAuthError(w, http.StatusServiceUnavailable, "authentication_unavailable")
+			return
+		}
+		if principal.OrganizationID != organizationID || principal.UserID == "" {
 			writeAuthError(w, http.StatusForbidden, "tenant_access_denied")
 			return
 		}
