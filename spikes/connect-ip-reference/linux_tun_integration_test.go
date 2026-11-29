@@ -354,7 +354,7 @@ func withNetNS(namespace string, fn func() error) (err error) {
 	return fn()
 }
 
-func startTunToConnectIP(tun *os.File, conn *connectip.Conn, errors chan<- error) {
+func startTunToConnectIP(tun *tunDevice, conn *connectip.Conn, errors chan<- error) {
 	go func() {
 		packet := make([]byte, 65535)
 		for {
@@ -378,7 +378,7 @@ func startTunToConnectIP(tun *os.File, conn *connectip.Conn, errors chan<- error
 	}()
 }
 
-func startConnectIPToTun(conn *connectip.Conn, tun *os.File, errors chan<- error) {
+func startConnectIPToTun(conn *connectip.Conn, tun *tunDevice, errors chan<- error) {
 	go func() {
 		packet := make([]byte, 65535)
 		for {
