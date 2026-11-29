@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package nova.node.v1;
+
+option go_package = "github.com/colinqd/NOVA/gen/node/v1;nodev1";
+
+service NodeControl {
+  rpc Connect(stream NodeMessage) returns (stream ControlMessage);
+}
+
+message NodeMessage {
+  oneof body {
+    Heartbeat heartbeat = 1;
+    UsageBatch usage_batch = 2;
+    ConfigApplied config_applied = 3;
+  }
+}
+
+message ControlMessage {
+  oneof body {
+    ConfigSnapshot config_snapshot = 1;
+    CredentialRevocation revocation = 2;
+    DrainNode drain = 3;
+  }
+}
+
+message Heartbeat {
+  string node_id = 1;
+  string agent_version = 2;
+  uint64 active_sessions = 3;
+}
+
+message UsageBatch {
+  string node_id = 1;
+  string batch_id = 2;
+  repeated UsageCounter counters = 3;
+}
+
+message UsageCounter {
+  string organization_id = 1;
+  string device_id = 2;
+  uint64 bytes_in = 3;
+  uint64 bytes_out = 4;
+  int64 window_start_unix = 5;
+}
+
+message ConfigApplied {
+  string node_id = 1;
+  uint64 revision = 2;
+}
+
+message ConfigSnapshot {
+  uint64 revision = 1;
+  bytes signed_policy = 2;
+}
+
+message CredentialRevocation {
+  string credential_id = 1;
+  int64 effective_at_unix = 2;
+}
+
+message DrainNode {
+  string node_id = 1;
+  int64 deadline_unix = 2;
+}
