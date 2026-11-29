@@ -251,11 +251,39 @@ func createNetNS(t *testing.T, name string) {
 	})
 }
 
-func createTUN(t *testing.T, namespace, requestedName, address, peerRoute string) *os.File {
+type tunDevice struct {
+	fd int
+}
+
+func (tun *tunDevice) Read(packet []byte) (int, error) {
+	for {
+		n, err := syscall.Read(tun.fd, packet)
+		if err == syscall.EINTR {
+			continue
+		}
+		return n, err
+	}
+}
+
+func (tun *tunDevice) Write(packet []byte) (int, error) {
+	for {
+		n, err := syscall.Write(tun.fd, packet)
+		if err == syscall.EINTR {
+			continue
+		}
+		return n, err
+	}
+}
+
+func (tun *tunDevice) Close() error {
+	return syscall.Close(tun.fd)
+}
+
+func createTUN(t *testing.T, namespace, requestedName, address, peerRoute string) *tunDevice {
 	t.Helper()
-	var tunFile *os.File
+	var tun *tunDevice
 	err := withNetNS(namespace, func() error {
-		file, openErr := os.OpenFile("/dev/net/tun", os.O_RDWR, 0)
+		fd, openErr := syscall.Open("/dev/net/tun", syscall.O_RDWR, 0)
 		if openErr != nil {
 			return openErr
 		}
@@ -263,46 +291,32 @@ func createTUN(t *testing.T, namespace, requestedName, address, peerRoute string
 		var ifr [40]byte // Linux amd64 struct ifreq
 		copy(ifr[:16], requestedName)
 		binary.LittleEndian.PutUint16(ifr[16:18], uint16(iffTUN|iffNoPI))
-		rawConn, rawErr := file.SyscallConn()
-		if rawErr != nil {
-			_ = file.Close()
-			return rawErr
-		}
-		var ioctlErr error
-		if controlErr := rawConn.Control(func(fd uintptr) {
-			_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, tunSetIFF, uintptr(unsafe.Pointer(&ifr[0])))
-			if errno != 0 {
-				ioctlErr = errno
-			}
-		}); controlErr != nil {
-			_ = file.Close()
-			return controlErr
-		}
-		if ioctlErr != nil {
-			_ = file.Close()
-			return ioctlErr
+		_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, uintptr(fd), tunSetIFF, uintptr(unsafe.Pointer(&ifr[0])))
+		if errno != 0 {
+			_ = syscall.Close(fd)
+			return errno
 		}
 		actualName := strings.TrimRight(string(ifr[:16]), "\x00")
 		if err := runIP("addr", "add", address, "dev", actualName); err != nil {
-			_ = file.Close()
+			_ = syscall.Close(fd)
 			return err
 		}
 		if err := runIP("link", "set", "dev", actualName, "mtu", "1500", "up"); err != nil {
-			_ = file.Close()
+			_ = syscall.Close(fd)
 			return err
 		}
 		if err := runIP("route", "add", peerRoute, "dev", actualName); err != nil {
-			_ = file.Close()
+			_ = syscall.Close(fd)
 			return err
 		}
-		tunFile = file
+		tun = &tunDevice{fd: fd}
 		return nil
 	})
 	if err != nil {
 		t.Fatalf("create TUN %s in namespace %s: %v", requestedName, namespace, err)
 	}
-	t.Cleanup(func() { _ = tunFile.Close() })
-	return tunFile
+	t.Cleanup(func() { _ = tun.Close() })
+	return tun
 }
 
 func runIP(args ...string) error {
