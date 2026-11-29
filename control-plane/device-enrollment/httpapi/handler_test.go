@@ -62,10 +62,11 @@ func (m *memoryStore) ConsumeAndEnqueue(_ context.Context, id service.ID, princi
 
 type fixedLimiter struct {
 	allow bool
+	err   error
 }
 
-func (l fixedLimiter) Allow(context.Context, service.Principal, string) bool {
-	return l.allow
+func (l fixedLimiter) Allow(context.Context, service.Principal, string) (bool, error) {
+	return l.allow, l.err
 }
 
 func challengePathFor(principal service.Principal) string {
@@ -164,6 +165,27 @@ func TestHandlerChallengeAndCompletionFlow(t *testing.T) {
 	}
 	if challengeRecorder.Header().Get("Cache-Control") != "no-store" {
 		t.Fatal("challenge response must not be cached")
+	}
+}
+
+func TestHandlerFailsClosedWhenRateLimiterIsUnavailable(t *testing.T) {
+	handler, _, _, _ := testHandler(t, fixedLimiter{err: errors.New("database unavailable")})
+	principal := testPrincipal()
+	body, err := json.Marshal(challengeRequest{
+		Platform: "linux",
+		CSRDER:   base64.StdEncoding.EncodeToString([]byte("not-a-valid-csr")),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, challengePathFor(principal), bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Idempotency-Key", "limiter-unavailable")
+	req = req.WithContext(WithPrincipal(req.Context(), principal))
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusServiceUnavailable {
+		t.Fatalf("rate limiter outage status=%d, want 503", recorder.Code)
 	}
 }
 
