@@ -5,8 +5,8 @@ BEGIN;
 CREATE TABLE user_identities (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  issuer TEXT NOT NULL CHECK (length(issuer) BETWEEN 1 AND 512),
-  subject TEXT NOT NULL CHECK (length(subject) BETWEEN 1 AND 255),
+  issuer TEXT NOT NULL CHECK (length(issuer) BETWEEN 1 AND 512 AND issuer = btrim(issuer)),
+  subject TEXT NOT NULL CHECK (length(subject) BETWEEN 1 AND 255 AND subject = btrim(subject)),
   status TEXT NOT NULL DEFAULT 'active'
     CHECK (status IN ('active', 'revoked')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
