@@ -22,9 +22,6 @@ import (
 )
 
 func TestConnectUDPLoopbackRoundTripAndPolicy(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
 	// The only permitted egress destination is this process-local UDP echo
 	// socket. No public or external destination is contacted by this test.
 	echoConn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
@@ -54,7 +51,7 @@ func TestConnectUDPLoopbackRoundTripAndPolicy(t *testing.T) {
 
 	serverTLS, clientRoots := testMASQUETLSConfig(t)
 	proxyTemplate := uritemplate.MustNew(fmt.Sprintf(
-		"https://127.0.0.1:%d/masque?h={target_host}&p={target_port}",
+		"https://localhost:%d/masque?h={target_host}&p={target_port}",
 		proxyPacketConn.LocalAddr().(*net.UDPAddr).Port,
 	))
 	allowedTarget := echoConn.LocalAddr().String()
@@ -71,6 +68,7 @@ func TestConnectUDPLoopbackRoundTripAndPolicy(t *testing.T) {
 
 		proxyRequest, parseErr := masque.ParseProxyRequest(r, proxyTemplate)
 		if parseErr != nil {
+			t.Errorf("parse CONNECT-UDP request: %v", parseErr)
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -89,10 +87,10 @@ func TestConnectUDPLoopbackRoundTripAndPolicy(t *testing.T) {
 	defer udpProxy.Close()
 
 	h3Server := &http3.Server{
-		TLSConfig:      serverTLS,
-		QUICConfig:     &quic.Config{EnableDatagrams: true},
+		TLSConfig:       serverTLS,
+		QUICConfig:      &quic.Config{EnableDatagrams: true},
 		EnableDatagrams: true,
-		Handler:        mux,
+		Handler:         mux,
 	}
 	defer h3Server.Close()
 
@@ -107,52 +105,79 @@ func TestConnectUDPLoopbackRoundTripAndPolicy(t *testing.T) {
 			NextProtos: []string{http3.NextProtoH3},
 			MinVersion: tls.VersionTLS13,
 		},
+		// The test server binds IPv4 loopback only. Keep the TLS authority
+		// "localhost" for certificate and URI-template validation, but pin
+		// the UDP dial to 127.0.0.1 to avoid platform resolver differences.
+		DialAddr: func(ctx context.Context, addr string, tlsConf *tls.Config, quicConf *quic.Config) (*quic.Conn, error) {
+			_, port, splitErr := net.SplitHostPort(addr)
+			if splitErr != nil {
+				return nil, splitErr
+			}
+			return quic.DialAddr(ctx, net.JoinHostPort("127.0.0.1", port), tlsConf, quicConf)
+		},
+	}
+
+	newRequest := func(target, authorization string) (*masque.Request, context.CancelFunc, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		req, reqErr := masque.NewRequest(ctx, proxyTemplate, target)
+		if reqErr != nil {
+			cancel()
+			return nil, nil, reqErr
+		}
+		if authorization != "" {
+			req.Header().Set("Authorization", authorization)
+		}
+		return req, cancel, nil
 	}
 
 	// Missing credentials must be rejected before target processing.
-	unauthenticated, err := masque.NewRequest(ctx, proxyTemplate, allowedTarget)
+	unauthenticated, cancelUnauthenticated, err := newRequest(allowedTarget, "")
 	if err != nil {
 		t.Fatalf("create unauthenticated CONNECT-UDP request: %v", err)
 	}
-	_, response, err := transport.Dial(unauthenticated)
-	if err == nil {
+	_, response, dialErr := transport.Dial(unauthenticated)
+	cancelUnauthenticated()
+	if dialErr == nil {
 		t.Fatal("expected unauthenticated CONNECT-UDP request to fail")
 	}
 	if response == nil || response.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("expected HTTP 401, got response %#v and error %v", response, err)
+		t.Fatalf("expected HTTP 401, got response %#v and error %v", response, dialErr)
 	}
 
 	// A valid test credential must not permit an unlisted loopback target.
-	denied, err := masque.NewRequest(ctx, proxyTemplate, "127.0.0.2:9")
+	denied, cancelDenied, err := newRequest("127.0.0.2:9", "Bearer test-only")
 	if err != nil {
 		t.Fatalf("create denied CONNECT-UDP request: %v", err)
 	}
-	denied.Header().Set("Authorization", "Bearer test-only")
-	_, response, err = transport.Dial(denied)
-	if err == nil {
+	_, response, dialErr = transport.Dial(denied)
+	cancelDenied()
+	if dialErr == nil {
 		t.Fatal("expected disallowed destination to fail")
 	}
 	if response == nil || response.StatusCode != http.StatusForbidden {
-		t.Fatalf("expected HTTP 403, got response %#v and error %v", response, err)
+		t.Fatalf("expected HTTP 403, got response %#v and error %v", response, dialErr)
 	}
 
 	// The explicitly allowed local echo target must carry a real UDP datagram
 	// through HTTP/3 CONNECT-UDP and return the identical payload.
-	allowed, err := masque.NewRequest(ctx, proxyTemplate, allowedTarget)
+	allowed, cancelAllowed, err := newRequest(allowedTarget, "Bearer test-only")
 	if err != nil {
 		t.Fatalf("create allowed CONNECT-UDP request: %v", err)
 	}
-	allowed.Header().Set("Authorization", "Bearer test-only")
-
-	tunnel, response, err := transport.Dial(allowed)
-	if err != nil {
-		t.Fatalf("dial allowed CONNECT-UDP target: response=%#v error=%v", response, err)
+	tunnel, response, dialErr := transport.Dial(allowed)
+	if dialErr != nil {
+		cancelAllowed()
+		t.Fatalf("dial allowed CONNECT-UDP target: response=%#v error=%v", response, dialErr)
 	}
 	if response == nil || response.StatusCode != http.StatusOK {
 		_ = tunnel.Close()
+		cancelAllowed()
 		t.Fatalf("expected HTTP 200, got response %#v", response)
 	}
-	defer tunnel.Close()
+	defer func() {
+		_ = tunnel.Close()
+		cancelAllowed()
+	}()
 
 	payload := []byte("NOVA CONNECT-UDP loopback integration")
 	if _, err := tunnel.WriteTo(payload, echoConn.LocalAddr()); err != nil {
