@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/colinqd/NOVA/control-plane/device-enrollment/service"
@@ -21,18 +22,18 @@ func TestPostgresRateLimiterSharesAtomicFixedWindowCounters(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	pool, err := pgxpool.New(ctx, dsn)
+	ownerPool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer pool.Close()
-	if err := pool.Ping(ctx); err != nil {
+	defer ownerPool.Close()
+	if err := ownerPool.Ping(ctx); err != nil {
 		t.Fatal(err)
 	}
 
 	suffix := time.Now().UTC().Format("20060102150405.000000000")
 	var organizationID, userID string
-	if err := pool.QueryRow(ctx, `
+	if err := ownerPool.QueryRow(ctx, `
 INSERT INTO organizations (name, kind, status)
 VALUES ($1, 'personal', 'active')
 RETURNING id::text
@@ -47,7 +48,28 @@ RETURNING id::text
 		t.Fatal(err)
 	}
 
-	limiter, err := NewPostgresLimiter(pool, map[string]Limit{
+	limiterConfig, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limiterConfig.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, "SET ROLE nova_rate_limiter")
+		return err
+	}
+	limiterPool, err := pgxpool.NewWithConfig(ctx, limiterConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer limiterPool.Close()
+	var visibleWithoutContext int
+	if err := limiterPool.QueryRow(ctx, "SELECT count(*) FROM api_rate_limit_buckets").Scan(&visibleWithoutContext); err != nil {
+		t.Fatal(err)
+	}
+	if visibleWithoutContext != 0 {
+		t.Fatalf("rate limiter role saw %d buckets without context", visibleWithoutContext)
+	}
+
+	limiter, err := NewPostgresLimiter(limiterPool, map[string]Limit{
 		"device_enrollment_challenge": {MaxRequests: 2, Window: time.Minute},
 		"secondary_operation":         {MaxRequests: 1, Window: time.Minute},
 	})
