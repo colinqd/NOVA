@@ -1,0 +1,65 @@
+# INIT-007 — Enrollment HTTP API
+
+Status: handler prototype; OIDC provider integration and production deployment are not included.
+
+## Routes
+
+Both routes require POST and application/json.
+
+### Create challenge
+
+POST /v1/device-enrollment/challenges
+
+Required header:
+- Idempotency-Key: 1–128 characters; reused only for the same enrollment request while the challenge is unused and unexpired.
+
+Request body:
+- platform: android, ios, windows, macos or linux. This is a client-reported hint, not attestation.
+- csr_der: standard Base64-encoded DER PKCS#10 CSR.
+
+Response 201:
+- challenge_id
+- device_id
+- key_id
+- expires_at_unix_ms
+- transcript: Base64-encoded canonical PoP v1 transcript. The client hashes these exact bytes with SHA-256 and signs the digest with its P-256 device key.
+
+The response is Cache-Control: no-store.
+
+### Complete enrollment
+
+POST /v1/device-enrollment/completions
+
+Request body:
+- challenge_id: canonical lowercase UUID.
+- csr_der: standard Base64-encoded DER PKCS#10 CSR.
+- proof: standard Base64-encoded ECDSA signature over SHA-256(transcript).
+
+Response 202:
+- issuance_job_id
+
+The CA is not called synchronously. Certificate issuance is handled by the outbox worker.
+
+## Authentication and tenant binding
+
+The handler does not parse bearer tokens or trust organization/user headers. The host control plane must validate OIDC tokens, authorize active tenant membership, then attach the resulting service.Principal to the request context with WithPrincipal. The handler rejects requests without that trusted context.
+
+A RateLimiter interface is mandatory at handler construction. The host must supply a distributed per-user/tenant implementation; no in-memory or permissive default limiter is shipped.
+
+## Input and error handling
+
+- Maximum JSON request body: 24 KiB.
+- CSR DER limit: 16 KiB (enforced by the service).
+- Proof limit: 128 bytes.
+- Unknown JSON fields and trailing JSON values are rejected.
+- No request body, CSR, proof, transcript, nonce or certificate is logged by the handler.
+- Generic error codes avoid returning database or cryptographic internals.
+- Idempotency conflict maps to 409; invalid request to 400; rejected proof to 403; missing principal to 401; rate limit to 429.
+
+## Deployment gates
+
+- Integrate the host's OIDC verifier and tenant membership authorization.
+- Supply a distributed rate limiter with documented limits and abuse telemetry.
+- Add request correlation and security audit events without logging sensitive enrollment material.
+- Provision least-privilege DB roles and tenant RLS before enabling the routes in a deployed control plane.
+- Add deployment-level authentication, tenant-isolation and abuse tests.
