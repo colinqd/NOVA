@@ -1,6 +1,6 @@
 # INIT-003 — QUIC / MASQUE Technical Spike
 
-**Status:** standards references are pinned in separate Go modules. CONNECT-UDP and CONNECT-IP now pass same-library loopback data-path integration tests on GitHub Actions; independent interoperability, OS TUN integration and performance evidence remain pending.
+**Status:** standards references are pinned in separate Go modules. CONNECT-UDP, CONNECT-IP packet transport and privileged Linux TUN/UDP forwarding pass on GitHub Actions. Independent-peer interoperability, production authentication and performance evidence remain pending.
 
 ## Objective
 Determine whether standard MASQUE over HTTP/3/QUIC meets NOVA's TCP, UDP and IP-tunneling requirements. Custom NOVA framing is not approved unless a measured standards gap remains.
@@ -32,22 +32,28 @@ Evaluate:
 - A target outside the exact test allowlist returns HTTP 403 before the upstream proxy opens an outbound UDP socket.
 - Go race detector passes.
 
-**CONNECT-IP — passed**
+**CONNECT-IP packet transport — passed**
 - Client and proxy establish an HTTP/3 CONNECT-IP session on IPv4 loopback.
 - Address-assignment and route-advertisement capsules are exchanged and verified.
 - A synthetic IPv4 packet traverses the CONNECT-IP QUIC DATAGRAM path and is received by the server-side packet API.
 - The test verifies source/destination preservation, TTL decrement and IPv4 header checksum recalculation.
 - Go race detector passes.
 
+**Linux TUN / kernel forwarding — passed**
+- A privileged Linux-only test creates separate client and server network namespaces, each with its own TUN interface, /32 address and route.
+- A UDP request from a socket in the client namespace is routed by the kernel into the client TUN, forwarded through the CONNECT-IP session, and injected via the server TUN into the server namespace's kernel.
+- The server UDP socket echoes the payload; the response returns through the server TUN, CONNECT-IP, and client TUN to the client UDP socket.
+- TUN interfaces and namespaces are test-scoped and cleaned up. The runner's default network namespace is not modified.
+
 **Scope boundaries**
-- These are same-library loopback tests, not interoperability tests with an independent MASQUE implementation.
-- CONNECT-IP test does not create a TUN device, install OS routes, or validate kernel routing.
-- Test TLS certificates and bearer headers are synthetic; they do not validate NOVA device mTLS, platform-held private keys, revocation, tenant authorization or production egress policy.
+- CONNECT-UDP and CONNECT-IP tests use the upstream client and proxy packages; they are not independent-peer interoperability tests.
+- The TUN test covers Linux IPv4 UDP forwarding only. IPv6, MTU/fragmentation, packet loss, handover, route changes and large-scale concurrency are not yet covered.
+- Synthetic test TLS certificates and bearer headers do not validate NOVA device mTLS, platform-held private keys, external signers, revocation, tenant authorization or production egress policy.
 - No throughput, latency percentile, CPU/RSS, weak-network or handover benchmark is claimed.
 
 ## Test matrix
-- **Next:** Linux TUN device integration with packet forwarding in both directions; MTU behavior, IPv4/IPv6, fragmentation and packet-loss tests.
 - Independent CONNECT-UDP and CONNECT-IP interoperability with another MASQUE implementation.
+- IPv4/IPv6, MTU behavior, fragmentation, packet loss, route changes, interface teardown and mobile handover.
 - QUIC initial-handshake client certificate authentication and external signer integration; revoked-device and tenant/subscription authorization.
 - DNS rebinding and destination policy; oversized datagrams; idle timeout; backpressure; concurrent flows and resource limits.
 - TCP/HTTP/3 and UDP CONNECT-UDP throughput and p50/p95/p99 latency.
