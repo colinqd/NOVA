@@ -10,7 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"math/big"
-	"net"
+	"io"
 	"net/url"
 	"testing"
 	"time"
@@ -227,5 +227,3 @@ func TestParseDeviceURIRejectsMalformedSAN(t *testing.T) {
 	}
 }
 
-// Keep imports explicit: test certificates bind to loopback only.
-var _ = net.IPv4
