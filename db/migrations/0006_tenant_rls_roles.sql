@@ -55,6 +55,8 @@ BEGIN
   FOREACH table_name IN ARRAY ARRAY[
     'organizations',
     'memberships',
+    'users',
+    'user_identities',
     'devices',
     'device_keys',
     'device_enrollment_challenges',
