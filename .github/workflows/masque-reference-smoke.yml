@@ -1,4 +1,4 @@
-name: MASQUE reference build smoke
+name: MASQUE reference and loopback integration tests
 
 on:
   pull_request:
@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-smoke:
+  test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -36,5 +36,7 @@ jobs:
           cache: false
       - name: Verify module manifest and checksums are tidy
         run: go mod tidy -diff
-      - name: Compile reference packages
-        run: go test ./...
+      - name: Run reference and loopback integration tests
+        run: go test -count=1 ./...
+      - name: Run race detector
+        run: go test -race -count=1 ./...
