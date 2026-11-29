@@ -1,0 +1,42 @@
+name: Device enrollment service core
+
+on:
+  push:
+    branches: [feat/init-007-enrollment-service-core]
+    paths:
+      - "control-plane/device-enrollment/**"
+      - ".github/workflows/device-enrollment-service.yml"
+  pull_request:
+    paths:
+      - "control-plane/device-enrollment/**"
+      - ".github/workflows/device-enrollment-service.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  service-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: control-plane/device-enrollment
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: "1.26.0"
+          cache: true
+          cache-dependency-path: control-plane/device-enrollment/go.mod
+      - name: Verify formatting
+        run: |
+          gofmt -d .
+          files="$(gofmt -l .)"
+          printf "Files requiring gofmt:\n%s\n" "$files"
+          test -z "$files"
+      - name: Test
+        run: go test -race -count=1 ./...
+      - name: Vet
+        run: go vet ./...
