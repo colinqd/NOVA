@@ -64,7 +64,11 @@ jobs:
           cat go.sum
       - name: Verify formatting
         working-directory: control-plane/device-enrollment
-        run: test -z "$(gofmt -l .)"
+        run: |
+          gofmt -d .
+          files="$(gofmt -l .)"
+          printf "Files requiring gofmt:\n%s\n" "$files"
+          test -z "$files"
       - name: Test with PostgreSQL and race detector
         working-directory: control-plane/device-enrollment
         env:
