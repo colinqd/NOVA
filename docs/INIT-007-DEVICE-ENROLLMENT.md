@@ -115,7 +115,7 @@ To remove serializer ambiguity, v1 uses a binary, length-prefixed transcript. Do
 - Prefix: ASCII bytes `NOVA-DEVICE-ENROLLMENT\0V1\0`.
 - Fields follow in this exact order:
   1. `audience`: UTF-8 string, unsigned 16-bit big-endian byte length followed by bytes (deployment-specific control-plane audience).
-  2. `challenge_id`: 16 random bytes.
+  2. `challenge_id`: 16 bytes in RFC 4122 UUID network byte order (the server-generated UUID's canonical 16-byte representation).
   3. `nonce`: 32 random bytes.
   4. `tenant_id`: UTF-8 string, unsigned 16-bit big-endian byte length followed by bytes.
   5. `device_id`: UTF-8 string, unsigned 16-bit big-endian byte length followed by bytes.
@@ -211,7 +211,7 @@ These are proposed engineering targets. Load testing and threat modeling must va
 |---|---|---|
 | `devices` | device_id, tenant_id, user_id, state, display_label, created_at, updated_at, version | unique device_id; tenant-scoped access; no private key |
 | `device_keys` | key_id, device_id, spki_der, spki_sha256, algorithm, assurance_level, attestation_ref, state, created_at | unique key_id and fingerprint policy; public key only |
-| `device_enrollment_challenges` | challenge_id, tenant_id, user_id, device_id, key_id, nonce_hash, spki_sha256, csr_sha256, purpose, expires_at, consumed_at | unique challenge_id; one-time consume; TTL cleanup |
+| `device_enrollment_challenges` | challenge_id, tenant_id, user_id, device_id, key_id, audience, nonce, spki_sha256, csr_sha256, purpose, expires_at, consumed_at | unique challenge_id; one-time consume; TTL cleanup |
 | `device_certificates` | certificate_id, device_id, key_id, issuer_id, serial, not_before, not_after, state, profile_version | unique issuer_id + serial |
 | `device_state_events` | event_id, tenant_id, device_id, sequence, actor_id, action, reason_code, created_at | unique event_id; unique tenant/device/sequence |
 | `node_revocation_cursors` | node_id, tenant_id or scope, last_sequence, last_applied_at, snapshot_version | node-scoped access |
