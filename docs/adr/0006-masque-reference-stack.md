@@ -25,17 +25,19 @@ This is an experimental compatibility boundary, not a final commitment to separa
 - CONNECT-IP library packet test: address assignment and route capsules; synthetic IPv4 packet carried over QUIC DATAGRAM; TTL decrement and IPv4 header checksum verified; race detector pass.
 - CONNECT-IP Linux TUN: privileged CI creates two temporary network namespaces and TUN devices, routes a kernel-generated UDP request through CONNECT-IP, and returns the echoed UDP response to the client socket. Test cleanup removes temporary interfaces/namespaces.
 - **Independent RFC 9484 interoperability:** the pinned Rust `howyay/connect-ip-rs` client (Quinn + Hyperium h3, commit `2f2ffbb019fd13ac9141eac6f5f0d547c7c62d09`) connects to NOVA's current `connect-ip-go v0.8.0 / quic-go v0.66.0` server. Address-assignment and route-advertisement capsules are exchanged; three IPv4 packets are returned with reverse-direction addresses, TTL decrement and valid IPv4 checksums. The Rust client's protocol implementation is not modified; only the test launcher and synthetic IPv4 fixture are adapted.
+- **Independent RFC 9298 interoperability:** the pinned Rust `Kotodian/masque-rs` client using quiche (commit `a2ea5d62c9996f3b4bb2abae1b7758fb30fade2a`) connects to NOVA's Go `masque-go v0.6.0 / quic-go v0.63.0` proxy. Four independent checks pass: datagram round-trip, policy denial (403), malformed URI (400), and non-CONNECT rejection (404). Only the external test launcher is adapted; the protocol implementation remains pinned.
+- **Loopback benchmark:** five repetitions across 64/512/1200-byte payloads and 1/4 tunnels. Median one-way goodput ranges from 9.29 to 414.49 Mbps; median p95 RTT across scenarios is 0.095–0.140 ms. The benchmark is same-host loopback on one 4-vCPU CI runner and is not representative of WAN/mobile performance.
 - Repository contract CI and the full MASQUE workflow pass on the current PR head.
 
-Independent protocol interoperability is demonstrated for CONNECT-IP only. CONNECT-UDP still needs an independent RFC 9298 peer. The Linux test covers IPv4 UDP only. Synthetic TLS certificates and bearer tokens do not prove NOVA device mTLS, hardware-backed external signers, revocation, tenant policy or billing/metering behavior.
+Independent protocol interoperability is now demonstrated for both RFC 9298 CONNECT-UDP and RFC 9484 CONNECT-IP, with one external Rust peer per RFC. The Linux TUN test covers IPv4 UDP only. Synthetic TLS certificates and bearer tokens do not prove NOVA device mTLS, hardware-backed external signers, revocation, tenant policy or billing/metering behavior.
 
 ## Constraints
 - A standards proxy is not a secure commercial service by itself. NOVA must enforce mTLS/device identity, tenant policy, egress restrictions, quotas, revocation and privacy-preserving metering.
 - The CONNECT-UDP proxy opens outbound UDP sockets. Destination validation must occur before network socket creation.
 - Production integration requires QUIC initial-handshake client authentication and platform-backed signer feasibility tests.
-- No throughput, latency percentile, CPU/RSS, weak-network or handover benchmarks have been completed.
+- A five-repetition same-host loopback microbenchmark is complete; controlled weak-network, handover, multi-runner and production-capacity evidence remains outstanding.
 
 ## Consequences
 - The first benchmark may run as isolated Go reference server/client modules, while the cross-platform production client engine remains a separate language/ABI decision.
-- Quinn/h3 now has demonstrated CONNECT-IP client interoperability with the current Go reference. Quinn/h3 CONNECT-UDP compatibility, quiche and MsQuic remain to be evaluated.
+- Quinn/h3 has demonstrated CONNECT-IP interoperability; quiche has demonstrated CONNECT-UDP interoperability. Quinn/h3 CONNECT-UDP and MsQuic remain to be evaluated.
 - No custom NOVA frame format is justified yet.
