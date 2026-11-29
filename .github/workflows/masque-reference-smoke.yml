@@ -1,16 +1,18 @@
-name: MASQUE reference and loopback integration tests
+name: MASQUE reference, packet integration and interoperability tests
 
 on:
   pull_request:
     paths:
       - 'spikes/masque-reference/**'
       - 'spikes/connect-ip-reference/**'
+      - 'scripts/interop/**'
       - '.github/workflows/masque-reference-smoke.yml'
   push:
     branches: [main]
     paths:
       - 'spikes/masque-reference/**'
       - 'spikes/connect-ip-reference/**'
+      - 'scripts/interop/**'
       - '.github/workflows/masque-reference-smoke.yml'
   workflow_dispatch:
 
@@ -24,9 +26,9 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
-      - name: Checkout
+      - name: Checkout NOVA
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
@@ -63,9 +65,8 @@ jobs:
         working-directory: spikes/connect-ip-reference
         run: go test -race -count=1 ./...
 
-      # This is a separate, explicitly privileged Linux-only test. It creates
-      # two temporary network namespaces and TUN devices and removes them via
-      # test cleanup. No changes are made to the runner's default namespace.
+      # Privileged Linux-only kernel/TUN test. All network namespaces are
+      # temporary and test cleanup removes their TUN interfaces/routes.
       - name: Enable Linux TUN device
         run: |
           sudo modprobe tun || true
@@ -75,3 +76,27 @@ jobs:
         run: |
           sudo env PATH="$PATH" GOTOOLCHAIN=local GOPATH="$(go env GOPATH)" GOMODCACHE="$(go env GOMODCACHE)" \
             go test -tags=nova_tun_integration -run '^TestConnectIPLinuxTUNUDPForwarding$' -count=1 ./...
+
+      # Independent peer: Rust Quinn + Hyperium h3 client against NOVA's
+      # current connect-ip-go v0.8.0 / quic-go v0.66.0 proxy. The external
+      # repository is pinned to an immutable commit and only its test launcher
+      # is adapted to start our proxy, not its protocol implementation.
+      - name: Checkout independent Rust CONNECT-IP implementation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: howyay/connect-ip-rs
+          ref: 2f2ffbb019fd13ac9141eac6f5f0d547c7c62d09
+          path: .tmp/connect-ip-rs
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: stable
+      - name: Adapt the independent test launcher to NOVA's current Go proxy
+        env:
+          CONNECT_IP_RS_DIR: ${{ github.workspace }}/.tmp/connect-ip-rs
+        run: python3 scripts/interop/patch-connect-ip-rs.py
+      - name: Run independent Rust-to-Go CONNECT-IP interoperability test
+        working-directory: .tmp/connect-ip-rs
+        env:
+          NOVA_INTEROP_GO_DIR: ${{ github.workspace }}/spikes/connect-ip-reference
+        run: cargo test --features interop --test go_proxy -- --nocapture
