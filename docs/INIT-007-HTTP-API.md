@@ -44,7 +44,7 @@ The CA is not called synchronously. Certificate issuance is handled by the outbo
 
 The authn middleware validates a bearer token through a provider-specific AccessTokenVerifier, extracts the organization selector from the route path, and resolves the verified issuer+subject against an explicit NOVA user identity and active organization membership. The handler checks that the resolved principal matches the organization in the path. No organization/user headers or JSON fields are trusted. The provider-specific token verifier must validate signature/introspection, issuer, configured audience/resource, expiry, not-before, token type and allowed algorithms; no verifier implementation is selected yet.
 
-A RateLimiter interface is mandatory at handler construction. The host must supply a distributed per-user/tenant implementation; no in-memory or permissive default limiter is shipped.
+A RateLimiter interface is mandatory at handler construction. The ratelimit package provides a shared PostgreSQL fixed-window implementation keyed by organization, user and operation. Prototype defaults are 5 challenge requests/minute and 10 completion requests/minute; tune before production. Database errors fail closed with 503, exceeded limits return 429. This is not an IP/global DDoS defense.
 
 ## Input and error handling
 
