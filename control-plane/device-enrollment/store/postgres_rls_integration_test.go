@@ -84,7 +84,7 @@ func TestPostgresStoreUsesTenantRLSContext(t *testing.T) {
 	if err := apiPool.QueryRow(ctx, "SELECT count(*) FROM devices").Scan(&tenantRows); err != nil {
 		t.Fatal(err)
 	}
-	if tenantRows != 1 {
-		t.Fatalf("API role tenant context leaked or was not cleared; visible devices=%d", tenantRows)
+	if tenantRows != 0 {
+		t.Fatalf("transaction-local tenant context leaked into the pooled connection; visible devices=%d", tenantRows)
 	}
 }
