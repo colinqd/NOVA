@@ -34,4 +34,4 @@ go vet ./...
 
 ## HTTP API prototype
 
-The httpapi package exposes POST challenge/completion handlers. The authn middleware resolves a verified issuer+subject to an explicit NOVA user identity and active membership for the organization ID in the route path. The host must inject a provider-specific token verifier and distributed RateLimiter; no OIDC provider adapter or limiter implementation is selected yet. See docs/INIT-007-HTTP-API.md.
+The httpapi package exposes POST challenge/completion handlers. The authn middleware resolves a verified issuer+subject to an explicit NOVA user identity and active membership for the organization ID in the tenant-scoped route path. The Postgres resolver checks identity, user, organization and membership status on every request. The host must inject a provider-specific access-token verifier and distributed RateLimiter; no OIDC provider adapter or limiter implementation is selected yet. Migration 0004 adds explicit issuer+subject mappings; email-based auto-linking is prohibited. See docs/INIT-007-HTTP-API.md.
