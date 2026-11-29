@@ -120,7 +120,6 @@ func TestMarshalRejectsInvalidFields(t *testing.T) {
 		{"unknown purpose", func(v *Transcript) { v.Purpose = 0x02 }},
 		{"zero expiry", func(v *Transcript) { v.ExpiresAtUnixMS = 0 }},
 		{"invalid UTF-8 audience", func(v *Transcript) { v.Audience = string([]byte{0xff}) }},
-		{"invalid UTF-8 audience", func(v *Transcript) { v.Audience = string([]byte{0xff}) }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
