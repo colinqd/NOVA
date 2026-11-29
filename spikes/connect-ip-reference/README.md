@@ -10,7 +10,7 @@ This is an isolated Go module for the RFC 9484 CONNECT-IP reference implementati
 
 **Keep this module separate from `spikes/masque-reference`.** The CONNECT-UDP reference uses quic-go v0.63.0; CONNECT-IP uses v0.66.0. Combining the modules triggers Go minimum-version selection and silently changes the CONNECT-UDP dependency graph.
 
-## Run
+## Run the ordinary loopback suite
 
 ```sh
 go mod tidy -diff
@@ -22,22 +22,31 @@ go test -race -count=1 ./...
 
 ## Current automated coverage
 
-The test starts an HTTP/3 CONNECT-IP proxy and client on IPv4 loopback only. It uses a short-lived self-signed test certificate and synthetic test bearer credential.
+**Library-level CONNECT-IP packet test**
+- Establishes an HTTP/3 CONNECT-IP session on IPv4 loopback.
+- Verifies address-assignment and route-advertisement capsule exchange.
+- Sends a synthetic IPv4 packet over the CONNECT-IP QUIC DATAGRAM path and receives it on the proxy-side packet API.
+- Verifies source/destination preservation, TTL decrement and IPv4 header checksum recalculation.
 
-It verifies:
-1. A CONNECT-IP session is established over HTTP/3/QUIC.
-2. Address-assignment and route-advertisement capsules are exchanged.
-3. A synthetic IPv4 packet is sent by the client over the CONNECT-IP QUIC DATAGRAM path and received by the proxy-side packet API.
-4. Source and destination addresses are preserved.
-5. IPv4 TTL is decremented and the header checksum is recalculated.
+**Privileged Linux TUN integration**
+- Runs only with the `nova_tun_integration` build tag on Linux, as root/CAP_NET_ADMIN, with `/dev/net/tun` and iproute2 available.
+- Creates two temporary network namespaces, each with its own TUN device, /32 interface address and route to the peer address.
+- Opens UDP sockets inside the respective namespaces. A client UDP payload is routed by the Linux kernel into the client TUN, carried over HTTP/3 CONNECT-IP, injected through the server TUN into the server kernel, and echoed by the server UDP socket.
+- The reply traverses the reverse TUN / CONNECT-IP path and is received by the original client UDP socket.
+- The test removes the TUN devices and temporary namespaces during cleanup; it does not alter routes in the runner's default namespace.
 
-All packet traffic remains within the test process; no packet is routed to a public or external destination.
+Run the privileged test manually:
 
-**Scope limitation:** this is same-library loopback protocol/data-path coverage, not independent implementation interoperability. The test does not create a TUN device, install operating-system routes, exercise a kernel network stack, or benchmark MTU/packet loss/throughput. Synthetic test TLS and bearer credentials do not validate NOVA device mTLS, platform keystore signers, revocation or tenant authorization.
+```sh
+sudo go test -tags=nova_tun_integration -run '^TestConnectIPLinuxTUNUDPForwarding$' -count=1 ./...
+```
+
+The GitHub Actions workflow runs this step with sudo after the non-privileged protocol and race tests.
+
+**Scope limitation:** this is same-library client/proxy testing, not independent implementation interoperability. The Linux TUN test covers IPv4 UDP forwarding only; it does not establish IPv6, MTU/fragmentation, packet-loss, handover, route-change or high-concurrency behavior. Synthetic TLS and bearer credentials do not validate NOVA device mTLS, platform keystore signers, revocation or tenant authorization.
 
 ## Remaining work
-1. Add Linux TUN device integration and bidirectional userspace/kernel packet forwarding.
+1. Interoperate with an independently implemented RFC 9484 peer.
 2. Test IPv4/IPv6, MTU limits, fragmentation, packet loss, route changes and teardown.
-3. Interoperate with an independently implemented RFC 9484 peer.
-4. Add NOVA device authentication, tenant policy, revocation and egress enforcement around CONNECT-IP.
-5. Measure throughput, latency percentiles, CPU and RSS under repeatable conditions.
+3. Add NOVA device authentication, tenant policy, revocation and egress enforcement around CONNECT-IP.
+4. Measure throughput, latency percentiles, CPU and RSS under repeatable conditions.
