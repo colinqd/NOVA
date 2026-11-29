@@ -20,9 +20,9 @@ import (
 )
 
 type memoryStore struct {
-	challenges map[string]service.Challenge
+	challenges  map[string]service.Challenge
 	idempotency map[string]string
-	consumed bool
+	consumed    bool
 }
 
 func newMemoryStore() *memoryStore {
@@ -71,7 +71,7 @@ func (l fixedLimiter) Allow(context.Context, service.Principal, string) bool {
 func testPrincipal() service.Principal {
 	return service.Principal{
 		OrganizationID: "11111111-1111-4111-8111-111111111111",
-		UserID: "22222222-2222-4222-8222-222222222222",
+		UserID:         "22222222-2222-4222-8222-222222222222",
 	}
 }
 
@@ -103,7 +103,7 @@ func TestHandlerChallengeAndCompletionFlow(t *testing.T) {
 
 	challengeBody, err := json.Marshal(challengeRequest{
 		Platform: "linux",
-		CSRDER: base64.StdEncoding.EncodeToString(csrDER),
+		CSRDER:   base64.StdEncoding.EncodeToString(csrDER),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -133,8 +133,8 @@ func TestHandlerChallengeAndCompletionFlow(t *testing.T) {
 	}
 	completionBody, err := json.Marshal(completionRequest{
 		ChallengeID: challenge.ChallengeID,
-		CSRDER: base64.StdEncoding.EncodeToString(csrDER),
-		Proof: base64.StdEncoding.EncodeToString(proof),
+		CSRDER:      base64.StdEncoding.EncodeToString(csrDER),
+		Proof:       base64.StdEncoding.EncodeToString(proof),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -189,9 +189,9 @@ func TestHandlerValidatesMethodContentTypeAndJSON(t *testing.T) {
 	}
 
 	cases := []struct {
-		name string
+		name    string
 		request *http.Request
-		want int
+		want    int
 	}{
 		{name: "method", request: newRequest(http.MethodGet, "application/json", "{}"), want: http.StatusMethodNotAllowed},
 		{name: "content type", request: newRequest(http.MethodPost, "text/plain", "{}"), want: http.StatusUnsupportedMediaType},
@@ -213,7 +213,7 @@ func TestHandlerMapsIdempotencyConflict(t *testing.T) {
 	handler, store, _, csrDER := testHandler(t, fixedLimiter{allow: true})
 	store.idempotency["reused-key"] = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 	store.challenges["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"] = service.Challenge{
-		ID: service.ID{1},
+		ID:      service.ID{1},
 		CSRHash: sha256.Sum256([]byte("different")),
 	}
 	body, err := json.Marshal(challengeRequest{Platform: "linux", CSRDER: base64.StdEncoding.EncodeToString(csrDER)})

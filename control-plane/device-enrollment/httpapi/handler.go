@@ -135,11 +135,11 @@ func (h *Handler) createChallenge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, challengeResponse{
-		ChallengeID: result.ChallengeID,
-		DeviceID: result.DeviceID,
-		KeyID: result.KeyID,
+		ChallengeID:     result.ChallengeID,
+		DeviceID:        result.DeviceID,
+		KeyID:           result.KeyID,
 		ExpiresAtUnixMS: result.ExpiresAtUnixMS,
-		Transcript: base64.StdEncoding.EncodeToString(result.Transcript),
+		Transcript:      base64.StdEncoding.EncodeToString(result.Transcript),
 	})
 }
 
