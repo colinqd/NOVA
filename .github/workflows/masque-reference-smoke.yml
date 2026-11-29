@@ -24,7 +24,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -62,3 +62,16 @@ jobs:
       - name: Run CONNECT-IP race detector
         working-directory: spikes/connect-ip-reference
         run: go test -race -count=1 ./...
+
+      # This is a separate, explicitly privileged Linux-only test. It creates
+      # two temporary network namespaces and TUN devices and removes them via
+      # test cleanup. No changes are made to the runner's default namespace.
+      - name: Enable Linux TUN device
+        run: |
+          sudo modprobe tun || true
+          sudo test -c /dev/net/tun
+      - name: Run privileged Linux TUN forwarding integration
+        working-directory: spikes/connect-ip-reference
+        run: |
+          sudo env PATH="$PATH" GOTOOLCHAIN=local GOPATH="$(go env GOPATH)" GOMODCACHE="$(go env GOMODCACHE)" \
+            go test -tags=nova_tun_integration -run '^TestConnectIPLinuxTUNUDPForwarding$' -count=1 ./...
