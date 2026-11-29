@@ -8,7 +8,7 @@ Both routes require POST and application/json.
 
 ### Create challenge
 
-POST /v1/device-enrollment/challenges
+POST /v1/organizations/{organization_id}/device-enrollment/challenges
 
 Required header:
 - Idempotency-Key: 1–128 characters; reused only for the same enrollment request while the challenge is unused and unexpired.
@@ -28,7 +28,7 @@ The response is Cache-Control: no-store.
 
 ### Complete enrollment
 
-POST /v1/device-enrollment/completions
+POST /v1/organizations/{organization_id}/device-enrollment/completions
 
 Request body:
 - challenge_id: canonical lowercase UUID.
@@ -42,7 +42,7 @@ The CA is not called synchronously. Certificate issuance is handled by the outbo
 
 ## Authentication and tenant binding
 
-The handler does not parse bearer tokens or trust organization/user headers. The host control plane must validate OIDC tokens, authorize active tenant membership, then attach the resulting service.Principal to the request context with WithPrincipal. The handler rejects requests without that trusted context.
+The authn middleware validates a bearer token through a provider-specific AccessTokenVerifier, extracts the organization selector from the route path, and resolves the verified issuer+subject against an explicit NOVA user identity and active organization membership. The handler checks that the resolved principal matches the organization in the path. No organization/user headers or JSON fields are trusted. The provider-specific token verifier must validate signature/introspection, issuer, configured audience/resource, expiry, not-before, token type and allowed algorithms; no verifier implementation is selected yet.
 
 A RateLimiter interface is mandatory at handler construction. The host must supply a distributed per-user/tenant implementation; no in-memory or permissive default limiter is shipped.
 
