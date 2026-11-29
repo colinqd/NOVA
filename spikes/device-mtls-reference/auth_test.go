@@ -107,7 +107,7 @@ func clientTLS(p *testPKI, cert *tls.Certificate) *tls.Config {
 
 func runQUICHandshake(t *testing.T, serverTLS, clientTLSConfig *tls.Config) error {
 	t.Helper()
-	listener, err := quic.ListenAddr("127.0.0.1:0", serverTLS, &quic.Config{Allow0RTT: false})
+	listener, err := quic.ListenAddrEarly("127.0.0.1:0", serverTLS, &quic.Config{Allow0RTT: false})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,10 +124,9 @@ func runQUICHandshake(t *testing.T, serverTLS, clientTLSConfig *tls.Config) erro
 		}
 		defer conn.CloseWithError(0, "test complete")
 
-		// QUIC Listener.Accept returns before the TLS handshake is necessarily
-		// complete. Observe the connection's handshake and close signals
-		// directly so TLS client-auth failures cannot degrade into a test
-		// timeout while AcceptStream waits for an application stream.
+		// EarlyListener.Accept exposes the connection before TLS completes.
+		// Observe the handshake and close signals directly so failed client
+		// authentication is reported as a QUIC/TLS rejection, not a timeout.
 		select {
 		case <-conn.HandshakeComplete():
 			stream, streamErr := conn.AcceptStream(ctx)
