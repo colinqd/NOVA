@@ -129,7 +129,7 @@ To remove serializer ambiguity, v1 uses a binary, length-prefixed transcript. Do
 - The audience is environment-specific to prevent cross-environment replay. The challenge ID, nonce and purpose prevent cross-challenge and cross-operation replay.
 - The server reconstructs the transcript from stored challenge fields. It never accepts the client-supplied transcript as authoritative.
 
-The binary format is a proposal and must be frozen by protocol review before implementation. Any incompatible change requires a new protocol version/prefix.
+The binary format is a prototype specification and has an isolated Go encoder/verifier implementation for test vectors. It remains provisional until protocol/security review freezes v1 before external client interoperability or production enrollment. Any incompatible change requires a new protocol version/prefix.
 
 The server verifies:
 1. challenge exists, is unexpired, unused and matches the authenticated user and tenant;
