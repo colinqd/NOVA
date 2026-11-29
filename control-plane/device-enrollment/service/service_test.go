@@ -103,7 +103,7 @@ func testService(t *testing.T) (*Service, *memoryStore, *ecdsa.PrivateKey, []byt
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc.now = func() time.Time { return now }
+	svc.clock = func() time.Time { return now }
 	return svc, store, key, csrDER, now
 }
 
@@ -183,7 +183,7 @@ func TestEnrollmentRejectsExpiredChallenge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc.now = func() time.Time { return initial.Add(6 * time.Minute) }
+	svc.clock = func() time.Time { return initial.Add(6 * time.Minute) }
 	signature := signTranscript(t, key, response)
 	if _, err := svc.CompleteEnrollment(context.Background(), testPrincipal, response.ChallengeID, csrDER, signature); !errors.Is(err, ErrEnrollmentRejected) {
 		t.Fatalf("expired challenge must be rejected, got %v", err)
