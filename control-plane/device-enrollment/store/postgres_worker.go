@@ -29,7 +29,7 @@ func (s *PostgresStore) ClaimNext(ctx context.Context, workerID string, lease ti
 
 	var jobIDText, challengeIDText string
 	var attempts int
-	err = tx.QueryRow(ctx, \`
+	err = tx.QueryRow(ctx, `
 WITH candidate AS (
   SELECT id
   FROM device_certificate_issuance_jobs
@@ -51,7 +51,7 @@ SET status = 'processing',
 FROM candidate
 WHERE j.id = candidate.id
 RETURNING j.id::text, j.challenge_id::text, j.attempts
-\`, workerID, lease.Milliseconds()).Scan(&jobIDText, &challengeIDText, &attempts)
+`, workerID, lease.Milliseconds()).Scan(&jobIDText, &challengeIDText, &attempts)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return worker.Job{}, false, nil
 	}
@@ -71,7 +71,7 @@ RETURNING j.id::text, j.challenge_id::text, j.attempts
 
 	var organizationID, deviceID, keyID string
 	var spkiDER []byte
-	err = tx.QueryRow(ctx, \`
+	err = tx.QueryRow(ctx, `
 SELECT c.organization_id::text, c.device_id::text, c.key_id::text, k.spki_der
 FROM device_enrollment_challenges AS c
 JOIN devices AS d
@@ -82,7 +82,7 @@ WHERE c.challenge_id = $1
   AND c.consumed_at IS NOT NULL
   AND d.status = 'pending'
   AND k.status = 'pending'
-\`, challengeUUID).Scan(&organizationID, &deviceID, &keyID, &spkiDER)
+`, challengeUUID).Scan(&organizationID, &deviceID, &keyID, &spkiDER)
 	if err != nil {
 		return worker.Job{}, false, fmt.Errorf("load claimed issuance context: %w", err)
 	}
@@ -105,7 +105,7 @@ func (s *PostgresStore) MarkRetryable(ctx context.Context, jobID service.ID, wor
 		len(errorCode) == 0 || len(errorCode) > 128 || delay.Milliseconds() < 1 || delay > 24*time.Hour {
 		return errors.New("invalid retry update")
 	}
-	tag, err := s.pool.Exec(ctx, \`
+	tag, err := s.pool.Exec(ctx, `
 UPDATE device_certificate_issuance_jobs
 SET status = 'retryable_failed',
     next_attempt_at = clock_timestamp() + ($4::double precision * interval '1 millisecond'),
@@ -115,7 +115,7 @@ SET status = 'retryable_failed',
     claimed_at = NULL,
     updated_at = clock_timestamp()
 WHERE id = $1 AND status = 'processing' AND lease_owner = $2
-\`, uuidFromID(jobID), workerID, errorCode, delay.Milliseconds())
+`, uuidFromID(jobID), workerID, errorCode, delay.Milliseconds())
 	if err != nil {
 		return err
 	}
@@ -130,7 +130,7 @@ func (s *PostgresStore) MarkTerminal(ctx context.Context, jobID service.ID, work
 		len(errorCode) == 0 || len(errorCode) > 128 {
 		return errors.New("invalid terminal update")
 	}
-	tag, err := s.pool.Exec(ctx, \`
+	tag, err := s.pool.Exec(ctx, `
 UPDATE device_certificate_issuance_jobs
 SET status = 'terminal_failed',
     last_error_code = $3,
@@ -139,7 +139,7 @@ SET status = 'terminal_failed',
     claimed_at = NULL,
     updated_at = clock_timestamp()
 WHERE id = $1 AND status = 'processing' AND lease_owner = $2
-\`, uuidFromID(jobID), workerID, errorCode)
+`, uuidFromID(jobID), workerID, errorCode)
 	if err != nil {
 		return err
 	}
@@ -172,14 +172,14 @@ func (s *PostgresStore) CompleteIssuance(ctx context.Context, jobID service.ID, 
 
 	var challengeIDText, status, leaseOwner string
 	var leaseValid, hasCertificate bool
-	err = tx.QueryRow(ctx, \`
+	err = tx.QueryRow(ctx, `
 SELECT challenge_id::text, status, COALESCE(lease_owner, ''),
        COALESCE(lease_expires_at > clock_timestamp(), false),
        certificate_id IS NOT NULL
 FROM device_certificate_issuance_jobs
 WHERE id = $1
 FOR UPDATE
-\`, uuidFromID(jobID)).Scan(&challengeIDText, &status, &leaseOwner, &leaseValid, &hasCertificate)
+`, uuidFromID(jobID)).Scan(&challengeIDText, &status, &leaseOwner, &leaseValid, &hasCertificate)
 	if err != nil {
 		return err
 	}
@@ -197,7 +197,7 @@ FOR UPDATE
 
 	var organizationID, userID, deviceID, keyID string
 	var spkiHash, spkiDER []byte
-	err = tx.QueryRow(ctx, \`
+	err = tx.QueryRow(ctx, `
 SELECT c.organization_id::text, c.user_id::text, c.device_id::text, c.key_id::text,
        c.spki_sha256, k.spki_der
 FROM device_enrollment_challenges AS c
@@ -210,7 +210,7 @@ WHERE c.challenge_id = $1
   AND d.status = 'pending'
   AND k.status = 'pending'
 FOR UPDATE OF c, d, k
-\`, challengeUUID).Scan(&organizationID, &userID, &deviceID, &keyID, &spkiHash, &spkiDER)
+`, challengeUUID).Scan(&organizationID, &userID, &deviceID, &keyID, &spkiHash, &spkiDER)
 	if err != nil {
 		return fmt.Errorf("load pending device for certificate: %w", err)
 	}
@@ -226,14 +226,14 @@ FOR UPDATE OF c, d, k
 	deviceUUID, _ := uuidParam(deviceID)
 	keyUUID, _ := uuidParam(keyID)
 	var certificateIDText string
-	err = tx.QueryRow(ctx, \`
+	err = tx.QueryRow(ctx, `
 INSERT INTO device_certificates (
   challenge_id, device_id, key_id, organization_id, issuer_id, serial_number,
   certificate_der, profile_version, not_before, not_after, status
 )
 VALUES ($1, $2, $3, $4, $5, $6::numeric, $7, $8, $9, $10, 'active')
 RETURNING id::text
-\`, challengeUUID, deviceUUID, keyUUID, organizationUUID, record.IssuerID,
+`, challengeUUID, deviceUUID, keyUUID, organizationUUID, record.IssuerID,
 		record.SerialNumber, record.DER, record.ProfileVersion, record.NotBefore, record.NotAfter).Scan(&certificateIDText)
 	if err != nil {
 		return fmt.Errorf("insert device certificate: %w", err)
@@ -243,11 +243,11 @@ RETURNING id::text
 		return err
 	}
 
-	tag, err := tx.Exec(ctx, \`
+	tag, err := tx.Exec(ctx, `
 UPDATE device_keys
 SET status = 'active', activated_at = clock_timestamp()
 WHERE id = $1 AND device_id = $2 AND organization_id = $3 AND status = 'pending'
-\`, keyUUID, deviceUUID, organizationUUID)
+`, keyUUID, deviceUUID, organizationUUID)
 	if err != nil {
 		return err
 	}
@@ -255,11 +255,11 @@ WHERE id = $1 AND device_id = $2 AND organization_id = $3 AND status = 'pending'
 		return errors.New("pending device key could not be activated")
 	}
 
-	tag, err = tx.Exec(ctx, \`
+	tag, err = tx.Exec(ctx, `
 UPDATE devices
 SET status = 'active'
 WHERE id = $1 AND organization_id = $2 AND user_id = $3 AND status = 'pending'
-\`, deviceUUID, organizationUUID, userUUID)
+`, deviceUUID, organizationUUID, userUUID)
 	if err != nil {
 		return err
 	}
@@ -267,7 +267,7 @@ WHERE id = $1 AND organization_id = $2 AND user_id = $3 AND status = 'pending'
 		return errors.New("pending device could not be activated")
 	}
 
-	tag, err = tx.Exec(ctx, \`
+	tag, err = tx.Exec(ctx, `
 UPDATE device_certificate_issuance_jobs
 SET status = 'issued',
     certificate_id = $3,
@@ -278,7 +278,7 @@ SET status = 'issued',
     updated_at = clock_timestamp()
 WHERE id = $1 AND status = 'processing' AND lease_owner = $2
   AND lease_expires_at > clock_timestamp()
-\`, uuidFromID(jobID), workerID, certificateUUID)
+`, uuidFromID(jobID), workerID, certificateUUID)
 	if err != nil {
 		return err
 	}
@@ -287,23 +287,23 @@ WHERE id = $1 AND status = 'processing' AND lease_owner = $2
 	}
 
 	var sequence int64
-	err = tx.QueryRow(ctx, \`
+	err = tx.QueryRow(ctx, `
 INSERT INTO organization_device_event_counters (organization_id, last_sequence, updated_at)
 VALUES ($1, 1, clock_timestamp())
 ON CONFLICT (organization_id) DO UPDATE
 SET last_sequence = organization_device_event_counters.last_sequence + 1,
     updated_at = clock_timestamp()
 RETURNING last_sequence
-\`, organizationUUID).Scan(&sequence)
+`, organizationUUID).Scan(&sequence)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, \`
+	_, err = tx.Exec(ctx, `
 INSERT INTO device_state_events (
   organization_id, device_id, sequence, actor_user_id, action, reason_code, request_id
 )
 VALUES ($1, $2, $3, $4, 'certificate_issued', 'certificate_issued', $5)
-\`, organizationUUID, deviceUUID, sequence, userUUID, jobID.String())
+`, organizationUUID, deviceUUID, sequence, userUUID, jobID.String())
 	if err != nil {
 		return err
 	}
