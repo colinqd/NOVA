@@ -112,7 +112,7 @@ func runQUICHandshake(t *testing.T, serverTLS, clientTLSConfig *tls.Config) erro
 	}
 	defer listener.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	serverResult := make(chan error, 1)
 	go func() {
@@ -135,22 +135,16 @@ func runQUICHandshake(t *testing.T, serverTLS, clientTLSConfig *tls.Config) erro
 	}()
 
 	clientConn, dialErr := quic.DialAddr(ctx, listener.Addr().String(), clientTLSConfig, &quic.Config{Allow0RTT: false})
+	if dialErr != nil {
+		// A client-side TLS alert or handshake timeout is a rejection. The
+		// listener is closed on return; the server goroutine is context-bound.
+		return dialErr
+	}
+	defer clientConn.CloseWithError(0, "test complete")
 	select {
 	case serverErr := <-serverResult:
-		if clientConn != nil {
-			_ = clientConn.CloseWithError(0, "test complete")
-		}
-		if serverErr != nil {
-			return serverErr
-		}
-		return dialErr
+		return serverErr
 	case <-ctx.Done():
-		if clientConn != nil {
-			_ = clientConn.CloseWithError(0, "test timeout")
-		}
-		if dialErr != nil {
-			return dialErr
-		}
 		return ctx.Err()
 	}
 }
