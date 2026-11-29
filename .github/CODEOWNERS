@@ -1,0 +1,7 @@
+# Repository owner reviews security- and architecture-sensitive changes.
+* @colinqd
+/docs/PROTOCOL-v0.1.md @colinqd
+/docs/THREAT-MODEL.md @colinqd
+/db/ @colinqd
+/api/ @colinqd
+/.github/workflows/ @colinqd
