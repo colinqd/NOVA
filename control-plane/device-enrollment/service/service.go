@@ -113,7 +113,7 @@ type Service struct {
 	store    Store
 	audience string
 	ttl      time.Duration
-	now      func() time.Time
+	clock    func() time.Time
 }
 
 func New(store Store, audience string, ttl time.Duration) (*Service, error) {
@@ -126,7 +126,7 @@ func New(store Store, audience string, ttl time.Duration) (*Service, error) {
 	if ttl > DefaultChallengeTTL {
 		return nil, fmt.Errorf("%w: challenge TTL exceeds five minutes", ErrInvalidRequest)
 	}
-	return &Service{store: store, audience: audience, ttl: ttl, now: time.Now}, nil
+	return &Service{store: store, audience: audience, ttl: ttl, clock: time.Now}, nil
 }
 
 // ChallengeResponse contains the exact canonical transcript the device signs.
@@ -148,11 +148,10 @@ func (s *Service) CreateChallenge(ctx context.Context, principal Principal, csrD
 		return ChallengeResponse{}, ErrInvalidRequest
 	}
 
-	csr, spkiDER, err := parseP256CSR(csrDER)
+	_, spkiDER, err := parseP256CSR(csrDER)
 	if err != nil {
 		return ChallengeResponse{}, ErrInvalidRequest
 	}
-	_ = csr
 	deviceID, err := newID()
 	if err != nil {
 		return ChallengeResponse{}, err
@@ -254,10 +253,10 @@ func (s *Service) CompleteEnrollment(ctx context.Context, principal Principal, c
 }
 
 func (s *Service) now() time.Time {
-	if s.now == nil {
+	if s.clock == nil {
 		return time.Now()
 	}
-	return s.now()
+	return s.clock()
 }
 
 func validPrincipal(principal Principal) bool {
