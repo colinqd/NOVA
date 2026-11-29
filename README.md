@@ -25,9 +25,10 @@ NOVA is a cross-platform secure network-access product for individual and enterp
 - `docs/ARCHITECTURE.md` — system architecture and module boundaries.
 - `docs/PROTOCOL-v0.1.md` — draft protocol scope; not frozen.
 - `docs/THREAT-MODEL.md` — assets, trust boundaries, threats, mitigations.
+- `docs/INIT-001-REPO-GOVERNANCE.md` — repository governance and branch rules.
 - `docs/INIT-002-REVIEW-CHECKLIST.md` — security review gates.
 - `docs/INIT-003-MASQUE-SPIKE.md` — QUIC/MASQUE experiment plan.
-- `docs/spikes/QUIC-LIBRARY-CANDIDATES.md` — implementation candidates.
+- `docs/QUIC-LIBRARY-CANDIDATES.md` — implementation candidates.
 - `docs/ROADMAP.md` — milestones and task sequencing.
 - `api/openapi.yaml` — initial API contract.
 - `db/migrations/0001_core.sql` — initial data model migration.
@@ -35,9 +36,9 @@ NOVA is a cross-platform secure network-access product for individual and enterp
 
 ## Development status
 
-The repository starts with design, governance, and validation scaffolding. It does not yet contain a production proxy engine or deployable client.
+The repository contains design, governance, CI and validation scaffolding. It does not yet contain a production proxy engine or deployable client.
 
-See [Implementation Status](docs/IMPLEMENTATION-STATUS.md) and [Roadmap](docs/ROADMAP.md).
+See [Implementation Status](docs/IMPLEMENTATION-STATUS.md), [Roadmap](docs/ROADMAP.md) and the [GitHub Issues](https://github.com/colinqd/NOVA/issues).
 
 ## Security and licensing
 
