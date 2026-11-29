@@ -42,7 +42,7 @@ type Transcript struct {
 	Nonce           [32]byte
 	TenantID        string
 	DeviceID        string
-	KeyID          string
+	KeyID           string
 	SPKISHA256      [32]byte
 	CSRSHA256       [32]byte
 	Purpose         Purpose
