@@ -14,7 +14,7 @@ import (
 )
 
 var (
-	ErrInvalidConfig   = errors.New("invalid PostgreSQL rate limiter configuration")
+	ErrInvalidConfig    = errors.New("invalid PostgreSQL rate limiter configuration")
 	ErrUnknownOperation = errors.New("rate limit is not configured for operation")
 )
 

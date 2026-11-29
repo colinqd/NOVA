@@ -49,7 +49,7 @@ func TestAllowRejectsUnknownOperationAndInvalidPrincipal(t *testing.T) {
 	}
 	principal := service.Principal{
 		OrganizationID: "11111111-1111-4111-8111-111111111111",
-		UserID: "22222222-2222-4222-8222-222222222222",
+		UserID:         "22222222-2222-4222-8222-222222222222",
 	}
 	if _, err := limiter.Allow(context.Background(), principal, "unconfigured"); !errors.Is(err, ErrUnknownOperation) {
 		t.Fatalf("unknown operation error=%v", err)

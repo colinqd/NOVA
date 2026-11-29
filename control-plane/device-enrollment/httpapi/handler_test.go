@@ -173,7 +173,7 @@ func TestHandlerFailsClosedWhenRateLimiterIsUnavailable(t *testing.T) {
 	principal := testPrincipal()
 	body, err := json.Marshal(challengeRequest{
 		Platform: "linux",
-		CSRDER: base64.StdEncoding.EncodeToString([]byte("not-a-valid-csr")),
+		CSRDER:   base64.StdEncoding.EncodeToString([]byte("not-a-valid-csr")),
 	})
 	if err != nil {
 		t.Fatal(err)
