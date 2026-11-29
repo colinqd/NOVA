@@ -30,11 +30,11 @@ type memoryStore struct {
 
 func newMemoryStore() *memoryStore {
 	return &memoryStore{
-		now: time.Now,
-		challenges: make(map[ID]Challenge),
+		now:         time.Now,
+		challenges:  make(map[ID]Challenge),
 		idempotency: make(map[string]ID),
-		jobs: make(map[ID]bool),
-		consumed: make(map[ID]bool),
+		jobs:        make(map[ID]bool),
+		consumed:    make(map[ID]bool),
 	}
 }
 
@@ -44,7 +44,7 @@ func (m *memoryStore) CreateChallenge(_ context.Context, challenge Challenge, ke
 	idem := challenge.OrganizationID + ":" + challenge.UserID + ":" + key
 	if id, ok := m.idempotency[idem]; ok {
 		existing := m.challenges[id]
-		if existing.SPKIHash != challenge.SPKIHash || existing.CSRHash != challenge.CSRHash {
+		if m.consumed[id] || existing.ExpiresAtUnixMS <= uint64(m.now().UnixMilli()) || existing.SPKIHash != challenge.SPKIHash || existing.CSRHash != challenge.CSRHash {
 			return Challenge{}, ErrIdempotencyConflict
 		}
 		return cloneChallenge(existing), nil
@@ -90,7 +90,7 @@ func testService(t *testing.T) (*Service, *memoryStore, *ecdsa.PrivateKey, []byt
 		t.Fatal(err)
 	}
 	csrDER, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
-		Subject: pkix.Name{CommonName: "ignored-client-name"},
+		Subject:  pkix.Name{CommonName: "ignored-client-name"},
 		DNSNames: []string{"client-controlled.example.invalid"},
 	}, key)
 	if err != nil {
