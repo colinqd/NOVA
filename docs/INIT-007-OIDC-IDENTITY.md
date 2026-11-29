@@ -10,7 +10,7 @@ Status: provider-neutral middleware and PostgreSQL identity mapping prototype. N
    /v1/organizations/{organization_id}/device-enrollment/completions
 2. The authn middleware parses the Bearer header and passes the opaque token to an injected AccessTokenVerifier.
 3. The verifier must validate the token's cryptographic signature or introspection result, exact issuer, configured audience/resource, expiry, not-before, token type and allowed algorithms. JWT verification must support JWKS key rotation and reject alg=none. Opaque-token deployments must use the provider's authenticated introspection endpoint.
-4. The middleware takes issuer and subject only from the verified result, not from headers or JSON.
+4. The middleware takes issuer and subject only from the verified result, not from headers or JSON. Invalid tokens map to 401, missing/revoked tenant membership maps to 403, and verifier or database infrastructure outages map to 503 without leaking internal details.
 5. The middleware treats organization_id in the URL path as an untrusted tenant selector and calls PrincipalResolver.
 6. PostgreSQL resolves the exact issuer+subject mapping to a NOVA user and confirms that user, organization and membership are all active.
 7. Only then is the resulting service.Principal attached to request context for the enrollment handler.
