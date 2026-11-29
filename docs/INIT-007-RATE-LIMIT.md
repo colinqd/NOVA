@@ -21,7 +21,7 @@ These are conservative starting values for tests and must be tuned against expec
 ## Failure semantics
 
 - Unknown operation or invalid configuration returns an error.
-- PostgreSQL errors fail closed; the HTTP handler returns 503 rate_limiter_unavailable.
+- PostgreSQL errors fail closed; the HTTP handler returns 503 rate_limiter_unavailable and does not continue enrollment processing.
 - Exceeded limit returns 429 rate_limited.
 - No fallback to an in-memory limiter is permitted because that would allow replicas to bypass shared limits.
 
