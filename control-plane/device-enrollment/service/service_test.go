@@ -119,7 +119,7 @@ func signTranscript(t *testing.T, key *ecdsa.PrivateKey, response ChallengeRespo
 
 func TestEnrollmentChallengeAndOneTimeCompletion(t *testing.T) {
 	svc, store, key, csrDER, _ := testService(t)
-	response, err := svc.CreateChallenge(context.Background(), testPrincipal, csrDER, "request-001")
+	response, err := svc.CreateChallenge(context.Background(), testPrincipal, "android", csrDER, "request-001")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestEnrollmentChallengeAndOneTimeCompletion(t *testing.T) {
 	if !store.jobs[mustParseID(t, jobID)] {
 		t.Fatal("issuance job was not enqueued")
 	}
-	if _, err := svc.CreateChallenge(context.Background(), testPrincipal, csrDER, "request-001"); !errors.Is(err, ErrIdempotencyConflict) {
+	if _, err := svc.CreateChallenge(context.Background(), testPrincipal, "android", csrDER, "request-001"); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("completed idempotency key must not return a consumed challenge, got %v", err)
 	}
 	if _, err := svc.CompleteEnrollment(context.Background(), testPrincipal, response.ChallengeID, csrDER, signature); !errors.Is(err, ErrEnrollmentRejected) {
@@ -142,9 +142,19 @@ func TestEnrollmentChallengeAndOneTimeCompletion(t *testing.T) {
 	}
 }
 
+func TestEnrollmentRejectsInvalidPlatform(t *testing.T) {
+	svc, store, _, csrDER, _ := testService(t)
+	if _, err := svc.CreateChallenge(context.Background(), testPrincipal, "ios-simulator-unknown", csrDER, "bad-platform"); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("unknown platform must be rejected, got %v", err)
+	}
+	if len(store.challenges) != 0 {
+		t.Fatal("invalid platform must not persist a challenge")
+	}
+}
+
 func TestEnrollmentRejectsWrongTenantAndUser(t *testing.T) {
 	svc, _, key, csrDER, _ := testService(t)
-	response, err := svc.CreateChallenge(context.Background(), testPrincipal, csrDER, "request-002")
+	response, err := svc.CreateChallenge(context.Background(), testPrincipal, "android", csrDER, "request-002")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +173,7 @@ func TestEnrollmentRejectsWrongTenantAndUser(t *testing.T) {
 
 func TestEnrollmentRejectsTamperedCSRAndSignature(t *testing.T) {
 	svc, _, key, csrDER, _ := testService(t)
-	response, err := svc.CreateChallenge(context.Background(), testPrincipal, csrDER, "request-003")
+	response, err := svc.CreateChallenge(context.Background(), testPrincipal, "android", csrDER, "request-003")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +192,7 @@ func TestEnrollmentRejectsTamperedCSRAndSignature(t *testing.T) {
 
 func TestEnrollmentRejectsExpiredChallenge(t *testing.T) {
 	svc, _, key, csrDER, initial := testService(t)
-	response, err := svc.CreateChallenge(context.Background(), testPrincipal, csrDER, "request-004")
+	response, err := svc.CreateChallenge(context.Background(), testPrincipal, "android", csrDER, "request-004")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,11 +205,11 @@ func TestEnrollmentRejectsExpiredChallenge(t *testing.T) {
 
 func TestChallengeIdempotencyAndConflict(t *testing.T) {
 	svc, _, _, csrDER, _ := testService(t)
-	first, err := svc.CreateChallenge(context.Background(), testPrincipal, csrDER, "same-key")
+	first, err := svc.CreateChallenge(context.Background(), testPrincipal, "android", csrDER, "same-key")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := svc.CreateChallenge(context.Background(), testPrincipal, csrDER, "same-key")
+	second, err := svc.CreateChallenge(context.Background(), testPrincipal, "android", csrDER, "same-key")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,14 +227,14 @@ func TestChallengeIdempotencyAndConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.CreateChallenge(context.Background(), testPrincipal, otherCSR, "same-key"); !errors.Is(err, ErrIdempotencyConflict) {
+	if _, err := svc.CreateChallenge(context.Background(), testPrincipal, "android", otherCSR, "same-key"); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("reused idempotency key with different CSR must conflict, got %v", err)
 	}
 }
 
 func TestConcurrentCompletionConsumesExactlyOnce(t *testing.T) {
 	svc, store, key, csrDER, _ := testService(t)
-	response, err := svc.CreateChallenge(context.Background(), testPrincipal, csrDER, "request-race")
+	response, err := svc.CreateChallenge(context.Background(), testPrincipal, "android", csrDER, "request-race")
 	if err != nil {
 		t.Fatal(err)
 	}

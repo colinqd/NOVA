@@ -79,6 +79,7 @@ type Challenge struct {
 	Audience        string
 	OrganizationID  string
 	UserID          string
+	Platform        string
 	DeviceID        string
 	KeyID           string
 	Nonce           [32]byte
@@ -144,8 +145,8 @@ type ChallengeResponse struct {
 
 // CreateChallenge validates a signed P-256 CSR, allocates server-generated
 // device/key/challenge IDs and persists a single-use challenge.
-func (s *Service) CreateChallenge(ctx context.Context, principal Principal, csrDER []byte, idempotencyKey string) (ChallengeResponse, error) {
-	if !validPrincipal(principal) || len(idempotencyKey) == 0 || len(idempotencyKey) > 128 || len(csrDER) == 0 || len(csrDER) > MaxCSRBytes {
+func (s *Service) CreateChallenge(ctx context.Context, principal Principal, platform string, csrDER []byte, idempotencyKey string) (ChallengeResponse, error) {
+	if !validPrincipal(principal) || !validPlatform(platform) || len(idempotencyKey) == 0 || len(idempotencyKey) > 128 || len(csrDER) == 0 || len(csrDER) > MaxCSRBytes {
 		return ChallengeResponse{}, ErrInvalidRequest
 	}
 
@@ -180,6 +181,7 @@ func (s *Service) CreateChallenge(ctx context.Context, principal Principal, csrD
 	challenge := Challenge{
 		ID: challengeID, Audience: s.audience,
 		OrganizationID: principal.OrganizationID, UserID: principal.UserID,
+		Platform: platform,
 		DeviceID: deviceID.String(), KeyID: keyID.String(),
 		Nonce: nonce, SPKIDER: append([]byte(nil), spkiDER...),
 		SPKIHash: spkiHash, CSRHash: csrHash,
@@ -198,7 +200,7 @@ func (s *Service) CreateChallenge(ctx context.Context, principal Principal, csrD
 	if err != nil {
 		return ChallengeResponse{}, err
 	}
-	if !sameChallengeBinding(stored, principal, s.audience, spkiDER, spkiHash, csrHash) || stored.ExpiresAtUnixMS <= uint64(now.UnixMilli()) {
+	if !sameChallengeBinding(stored, principal, platform, s.audience, spkiDER, spkiHash, csrHash) || stored.ExpiresAtUnixMS <= uint64(now.UnixMilli()) {
 		return ChallengeResponse{}, ErrEnrollmentRejected
 	}
 	storedTranscript, err := buildTranscript(stored)
@@ -267,6 +269,15 @@ func (s *Service) now() time.Time {
 	return s.clock()
 }
 
+func validPlatform(platform string) bool {
+	switch platform {
+	case "android", "ios", "windows", "macos", "linux":
+		return true
+	default:
+		return false
+	}
+}
+
 func validPrincipal(principal Principal) bool {
 	_, orgErr := ParseID(principal.OrganizationID)
 	_, userErr := ParseID(principal.UserID)
@@ -277,10 +288,10 @@ func sameOwner(challenge Challenge, principal Principal) bool {
 	return challenge.OrganizationID == principal.OrganizationID && challenge.UserID == principal.UserID
 }
 
-func sameChallengeBinding(challenge Challenge, principal Principal, audience string, spkiDER []byte, spkiHash, csrHash [32]byte) bool {
+func sameChallengeBinding(challenge Challenge, principal Principal, platform, audience string, spkiDER []byte, spkiHash, csrHash [32]byte) bool {
 	_, deviceErr := ParseID(challenge.DeviceID)
 	_, keyErr := ParseID(challenge.KeyID)
-	return challenge.ID != (ID{}) && sameOwner(challenge, principal) && challenge.Audience == audience &&
+	return challenge.ID != (ID{}) && sameOwner(challenge, principal) && challenge.Platform == platform && challenge.Audience == audience &&
 		challenge.Purpose == protocol.PurposeInitialEnrollment && challenge.Nonce != ([32]byte{}) &&
 		deviceErr == nil && keyErr == nil && bytes.Equal(challenge.SPKIDER, spkiDER) &&
 		subtle.ConstantTimeCompare(challenge.SPKIHash[:], spkiHash[:]) == 1 &&
