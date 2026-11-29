@@ -15,7 +15,7 @@ import (
 )
 
 func main() {
-	if len(os.Args) != 3 {
+	if len(os.Args) != 4 {
 		log.Fatalf("usage: %s <listen-addr> <cert-file> <key-file>", os.Args[0])
 	}
 	listenAddr, certPath, keyPath := os.Args[1], os.Args[2], os.Args[3]
