@@ -114,30 +114,45 @@ func runQUICHandshake(t *testing.T, serverTLS, clientTLSConfig *tls.Config) erro
 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	serverConnResult := make(chan *quic.Conn, 1)
-	serverAcceptErr := make(chan error, 1)
+	serverResult := make(chan error, 1)
 	go func() {
 		conn, acceptErr := listener.Accept(ctx)
 		if acceptErr != nil {
-			serverAcceptErr <- acceptErr
+			serverResult <- acceptErr
 			return
 		}
-		// Accept returns before the TLS handshake completes. Keep the server
-		// connection alive until the client-side handshake result is known.
-		serverConnResult <- conn
+		// Listener.Accept returns before TLS authentication has completed.
+		// Wait for the actual QUIC handshake result before judging mTLS.
+		select {
+		case <-conn.HandshakeComplete():
+			handshakeErr := conn.Context().Err()
+			_ = conn.CloseWithError(0, "test complete")
+			serverResult <- handshakeErr
+		case <-ctx.Done():
+			_ = conn.CloseWithError(0, "test timeout")
+			serverResult <- ctx.Err()
+		}
 	}()
 
 	clientConn, dialErr := quic.DialAddr(ctx, listener.Addr().String(), clientTLSConfig, &quic.Config{Allow0RTT: false})
-	if clientConn != nil {
-		_ = clientConn.CloseWithError(0, "test complete")
-	}
 	select {
-	case serverConn := <-serverConnResult:
-		_ = serverConn.CloseWithError(0, "test complete")
-	case <-serverAcceptErr:
+	case serverErr := <-serverResult:
+		if clientConn != nil {
+			_ = clientConn.CloseWithError(0, "test complete")
+		}
+		if serverErr != nil {
+			return serverErr
+		}
+		return dialErr
 	case <-ctx.Done():
+		if clientConn != nil {
+			_ = clientConn.CloseWithError(0, "test timeout")
+		}
+		if dialErr != nil {
+			return dialErr
+		}
+		return ctx.Err()
 	}
-	return dialErr
 }
 
 func TestQUICInitialHandshakeDeviceMTLS(t *testing.T) {
