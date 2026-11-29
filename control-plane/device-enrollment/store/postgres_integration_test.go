@@ -20,6 +20,9 @@ import (
 )
 
 func TestPostgresStoreIntegration(t *testing.T) {
+	if os.Getenv("NOVA_TEST_CA_WORKER") == "1" {
+		t.Skip("worker workflow isolates queue tests from the store concurrency suite")
+	}
 	dsn := os.Getenv("NOVA_TEST_DATABASE_URL")
 	if dsn == "" {
 		t.Skip("NOVA_TEST_DATABASE_URL is not set")
