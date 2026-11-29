@@ -9,10 +9,10 @@ This document defines the first repeatable performance baseline. It is intention
 
 `spikes/masque-reference/cmd/benchmark` launches an in-process QUIC/HTTP/3 CONNECT-UDP proxy and a UDP echo socket bound only to IPv4 loopback. It runs concurrent independent QUIC connections, one CONNECT-UDP tunnel per worker.
 
-The CI baseline uses:
+The CI baseline uses five independent repetitions per payload/concurrency combination and reports median and min/max spread in its JSON summary. The CI baseline uses:
 - Payload sizes: 64, 512 and 1200 bytes.
 - Concurrency: 1 and 4 tunnels.
-- Iterations: 250 request/response round trips per worker and scenario.
+- Iterations: 250 request/response round trips per worker and repetition.
 - QUIC/HTTP/3: quic-go with the pinned `masque-go v0.6.0 / quic-go v0.63.0` dependency graph.
 - Destination: an ephemeral UDP echo socket on `127.0.0.1`; the test proxy rejects every other destination.
 - Connection setup and one warm-up datagram are excluded from the measured interval.
@@ -28,7 +28,7 @@ go run ./cmd/benchmark \
   -output ../../benchmark-results/connect-udp-loopback.json
 ```
 
-The JSON report records Go version, OS/architecture, kernel release, CPU count, payload size, tunnel concurrency, round-trip datagram count, one-way application-payload goodput, datagrams/s, RTT p50/p95/p99, process CPU time, Go heap allocation delta, heap system bytes and process maximum RSS.
+The JSON report records Go version, OS/architecture, kernel release, CPU model and count, payload size, tunnel concurrency, repetition index, round-trip datagram count, one-way application-payload goodput, datagrams/s, RTT p50/p95/p99, process CPU time, Go heap allocation delta, heap system bytes and process maximum RSS. It includes median throughput and median p95 RTT summaries with min/max spread across repetitions.
 
 ## Metric definitions
 
@@ -47,7 +47,7 @@ The workflow uploads `benchmark-results/connect-udp-loopback.json` as the `init-
 
 - The first loopback result is a correctness/performance smoke baseline, not a product SLA or capacity estimate.
 - Compare results only when runner architecture, vCPU allocation, Go toolchain, kernel, payload sizes, concurrency and iteration counts are aligned.
-- Run at least five repetitions per scenario on controlled hardware before using values in a transport decision; report median and spread across runs.
+- The CI run performs five independent repetitions per scenario; repeat on controlled hardware before using values in a transport decision, and compare the median together with min/max spread.
 - Avoid committing private network details, payload data or browsing destinations. The harness uses synthetic payloads only.
 - No latency/throughput claim should be made until CI emits an actual JSON result. No values are fabricated in this document.
 
