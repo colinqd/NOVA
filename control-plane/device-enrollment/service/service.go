@@ -91,7 +91,8 @@ type Challenge struct {
 
 // Store.CreateChallenge must atomically create the pending device, key-history
 // row and challenge. For a repeated idempotency key, it must return the
-// original challenge only if principal, SPKI and CSR hashes match; otherwise
+// original challenge only if it is still unexpired and unused, and principal,
+// SPKI and CSR hashes match; otherwise
 // return ErrIdempotencyConflict.
 //
 // Store.ConsumeAndEnqueue must atomically:
@@ -179,10 +180,10 @@ func (s *Service) CreateChallenge(ctx context.Context, principal Principal, csrD
 	challenge := Challenge{
 		ID: challengeID, Audience: s.audience,
 		OrganizationID: principal.OrganizationID, UserID: principal.UserID,
-		DeviceID: deviceID.String(), KeyID: keyID.String(),
+		DeviceID:        deviceID.String(), KeyID:           keyID.String(),
 		Nonce: nonce, SPKIDER: append([]byte(nil), spkiDER...),
 		SPKIHash: spkiHash, CSRHash: csrHash,
-		Purpose: protocol.PurposeInitialEnrollment,
+		Purpose:         protocol.PurposeInitialEnrollment,
 		ExpiresAtUnixMS: uint64(expiresAt.UnixMilli()),
 	}
 
@@ -202,12 +203,12 @@ func (s *Service) CreateChallenge(ctx context.Context, principal Principal, csrD
 		return ChallengeResponse{}, ErrEnrollmentRejected
 	}
 	return ChallengeResponse{
-		ChallengeID: stored.ID.String(),
-		DeviceID: stored.DeviceID,
-		KeyID: stored.KeyID,
-		Nonce: stored.Nonce,
+		ChallengeID:     stored.ID.String(),
+		DeviceID:        stored.DeviceID,
+		KeyID:           stored.KeyID,
+		Nonce:           stored.Nonce,
 		ExpiresAtUnixMS: stored.ExpiresAtUnixMS,
-		Transcript: encoded,
+		Transcript:      encoded,
 	}, nil
 }
 
@@ -312,15 +313,15 @@ func buildTranscript(challenge Challenge) (protocol.Transcript, error) {
 	copy(spkiHash[:], challenge.SPKIHash[:])
 	copy(csrHash[:], challenge.CSRHash[:])
 	return protocol.Transcript{
-		Audience: challenge.Audience,
-		ChallengeID: challengeID,
-		Nonce: challenge.Nonce,
-		TenantID: tenantID.String(),
+		Audience:        challenge.Audience,
+		ChallengeID:     challengeID,
+		Nonce:           challenge.Nonce,
+		TenantID:        tenantID.String(),
 		DeviceID: deviceID.String(),
 		KeyID: keyID.String(),
-		SPKISHA256: spkiHash,
-		CSRSHA256: csrHash,
-		Purpose: challenge.Purpose,
+		SPKISHA256:      spkiHash,
+		CSRSHA256:       csrHash,
+		Purpose:         challenge.Purpose,
 		ExpiresAtUnixMS: challenge.ExpiresAtUnixMS,
 	}, nil
 }
