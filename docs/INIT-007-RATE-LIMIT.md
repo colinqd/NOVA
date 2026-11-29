@@ -1,0 +1,38 @@
+# INIT-007 — Distributed PostgreSQL Rate Limiting
+
+Status: shared fixed-window limiter prototype; thresholds are configurable and not yet production-tuned.
+
+## Keying and algorithm
+
+Counters are keyed by:
+- organization_id
+- user_id
+- operation
+- database-derived fixed window start
+
+Every API replica uses the same PostgreSQL table and database clock. An atomic INSERT ... ON CONFLICT increments the counter. The counter is capped at configured max+1, so repeated abuse cannot grow the integer without bound. The request is allowed only when the returned count is within the configured limit.
+
+Prototype defaults:
+- device_enrollment_challenge: 5 requests per user/tenant per minute.
+- device_enrollment_complete: 10 requests per user/tenant per minute.
+
+These are conservative starting values for tests and must be tuned against expected client retries, enrollment UX, abuse patterns and operational telemetry.
+
+## Failure semantics
+
+- Unknown operation or invalid configuration returns an error.
+- PostgreSQL errors fail closed; the HTTP handler returns 503 rate_limiter_unavailable.
+- Exceeded limit returns 429 rate_limited.
+- No fallback to an in-memory limiter is permitted because that would allow replicas to bypass shared limits.
+
+## Retention
+
+Each bucket expires one hour after the end of its window. Migration 0005 adds an expires_at index. A production deployment must run a bounded cleanup task deleting expired rows in small batches. Cleanup is not performed on the request path.
+
+## Limitations and production gates
+
+- This is a per-user/per-tenant limiter, not an IP/global edge DDoS defense.
+- Add gateway-level IP and connection protection separately.
+- Tune limits and window lengths using telemetry before production.
+- Add cleanup worker and table retention monitoring.
+- Add RLS/least-privilege DB role review before production.
