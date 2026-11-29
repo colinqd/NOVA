@@ -83,4 +83,15 @@ if source.count(marker) != 1:
     raise SystemExit("Pinned connect-ip-rs test marker changed; review checksum helper insertion.")
 source = source.replace(marker, checksum_helper + marker, 1)
 source = source.replace("use connect_ip_rs::session::Capsule;\n", "")
+echo_anchor = """        assert_eq!(echoed_packet.len(), 20);
+        eprintln!("[rust] Received echo #{} ({} bytes)", i + 1, echoed_packet.len());"""
+echo_assertions = """        assert_eq!(echoed_packet.len(), 20);
+        assert_eq!(&echoed_packet[12..16], &[10, 0, 0, 1], "reply source must be the advertised server route");
+        assert_eq!(&echoed_packet[16..20], &[100, 64, 0, 1], "reply destination must be the assigned client address");
+        assert_eq!(echoed_packet[8], 63, "CONNECT-IP must decrement IPv4 TTL");
+        assert_eq!(ipv4_header_checksum(&echoed_packet[..20]), 0, "reply IPv4 header checksum must be valid");
+        eprintln!("[rust] Received reverse-direction echo #{} ({} bytes)", i + 1, echoed_packet.len());"""
+if source.count(echo_anchor) != 1:
+    raise SystemExit("Pinned connect-ip-rs echo assertion layout changed; review before adapting.")
+source = source.replace(echo_anchor, echo_assertions)
 test_file.write_text(source, encoding="utf-8")
