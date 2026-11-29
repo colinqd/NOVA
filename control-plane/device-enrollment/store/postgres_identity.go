@@ -39,7 +39,6 @@ WHERE ui.issuer = $1
   AND m.organization_id = $3
   AND m.status = 'active'
   AND o.status = 'active'
-FOR SHARE OF ui, u, m, o
 `, issuer, subject, organizationUUID).Scan(&userID, &resolvedOrganizationID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.Principal{}, service.ErrEnrollmentRejected
