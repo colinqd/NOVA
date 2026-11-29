@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - 'spikes/masque-reference/**'
+      - 'spikes/connect-ip-reference/**'
       - '.github/workflows/masque-reference-smoke.yml'
   push:
     branches: [main]
     paths:
       - 'spikes/masque-reference/**'
+      - 'spikes/connect-ip-reference/**'
       - '.github/workflows/masque-reference-smoke.yml'
   workflow_dispatch:
 
@@ -22,10 +24,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    defaults:
-      run:
-        working-directory: spikes/masque-reference
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -34,9 +33,32 @@ jobs:
         with:
           go-version: '1.26.0'
           cache: false
-      - name: Verify module manifest and checksums are tidy
+
+      # CONNECT-UDP is tested against the exact quic-go version declared by
+      # masque-go v0.6.0. Do not share this module with connect-ip-reference.
+      - name: Verify CONNECT-UDP module manifest
+        working-directory: spikes/masque-reference
         run: go mod tidy -diff
-      - name: Run reference and loopback integration tests
+      - name: Verify CONNECT-UDP dependencies
+        working-directory: spikes/masque-reference
+        run: go mod download && go mod verify
+      - name: Run CONNECT-UDP integration tests
+        working-directory: spikes/masque-reference
         run: go test -count=1 ./...
-      - name: Run race detector
+      - name: Run CONNECT-UDP race detector
+        working-directory: spikes/masque-reference
+        run: go test -race -count=1 ./...
+
+      # CONNECT-IP has a distinct upstream dependency baseline (quic-go v0.66).
+      - name: Verify CONNECT-IP module manifest
+        working-directory: spikes/connect-ip-reference
+        run: go mod tidy -diff
+      - name: Verify CONNECT-IP dependencies
+        working-directory: spikes/connect-ip-reference
+        run: go mod download && go mod verify
+      - name: Run CONNECT-IP compile smoke test
+        working-directory: spikes/connect-ip-reference
+        run: go test -count=1 ./...
+      - name: Run CONNECT-IP race detector
+        working-directory: spikes/connect-ip-reference
         run: go test -race -count=1 ./...
