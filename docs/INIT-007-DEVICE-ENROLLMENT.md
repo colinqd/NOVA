@@ -108,7 +108,30 @@ The device signs a domain-separated, unambiguous transcript using the private ke
 - CSR SHA-256 fingerprint;
 - challenge expiry and purpose.
 
-The wire representation must be deterministic (length-prefixed fields or a formally canonical encoding); do not sign ad hoc JSON serialization. The server verifies:
+#### Normative transcript encoding (v1 proposal)
+
+To remove serializer ambiguity, v1 uses a binary, length-prefixed transcript. Do not sign JSON, CBOR with unspecified canonicalization, or a client-constructed URI string.
+
+- Prefix: ASCII bytes `NOVA-DEVICE-ENROLLMENT\0V1\0`.
+- Fields follow in this exact order:
+  1. `audience`: UTF-8 string, unsigned 16-bit big-endian byte length followed by bytes (deployment-specific control-plane audience).
+  2. `challenge_id`: 16 random bytes.
+  3. `nonce`: 32 random bytes.
+  4. `tenant_id`: UTF-8 string, unsigned 16-bit big-endian byte length followed by bytes.
+  5. `device_id`: UTF-8 string, unsigned 16-bit big-endian byte length followed by bytes.
+  6. `key_id`: UTF-8 string, unsigned 16-bit big-endian byte length followed by bytes.
+  7. `spki_sha256`: exactly 32 bytes.
+  8. `csr_sha256`: exactly 32 bytes.
+  9. `purpose`: one byte; `0x01` = initial enrollment.
+  10. `expires_at_unix_ms`: unsigned 64-bit big-endian integer.
+- Strings must be valid UTF-8, non-empty, and within per-field limits; IDs must match the server's canonical identifier grammar.
+- Hash the complete transcript with SHA-256; sign the 32-byte digest with the challenged key using ECDSA P-256 / SHA-256. Verify using the exact SPKI stored with the challenge.
+- The audience is environment-specific to prevent cross-environment replay. The challenge ID, nonce and purpose prevent cross-challenge and cross-operation replay.
+- The server reconstructs the transcript from stored challenge fields. It never accepts the client-supplied transcript as authoritative.
+
+The binary format is a proposal and must be frozen by protocol review before implementation. Any incompatible change requires a new protocol version/prefix.
+
+The server verifies:
 1. challenge exists, is unexpired, unused and matches the authenticated user and tenant;
 2. CSR signature is valid and its public key exactly matches the challenged SPKI;
 3. proof-of-possession signature verifies over the exact transcript;
