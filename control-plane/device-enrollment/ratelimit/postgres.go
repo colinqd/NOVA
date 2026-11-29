@@ -69,8 +69,20 @@ func (l *PostgresLimiter) Allow(ctx context.Context, principal service.Principal
 	}
 
 	windowMS := limit.Window.Milliseconds()
+	tx, err := l.pool.Begin(ctx)
+	if err != nil {
+		return false, fmt.Errorf("begin PostgreSQL rate-limit transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(ctx, `
+SELECT
+  set_config('nova.organization_id', $1, true),
+  set_config('nova.user_id', $2, true)
+`, principal.OrganizationID, principal.UserID); err != nil {
+		return false, fmt.Errorf("establish rate-limit tenant context: %w", err)
+	}
 	var count int
-	err := l.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 WITH boundary AS (
   SELECT date_bin(
     ($4::double precision * interval '1 millisecond'),
@@ -93,6 +105,9 @@ RETURNING request_count
 `, principal.OrganizationID, principal.UserID, operation, windowMS, limit.MaxRequests+1).Scan(&count)
 	if err != nil {
 		return false, fmt.Errorf("increment PostgreSQL rate-limit bucket: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, fmt.Errorf("commit PostgreSQL rate-limit bucket: %w", err)
 	}
 	return count <= limit.MaxRequests, nil
 }
