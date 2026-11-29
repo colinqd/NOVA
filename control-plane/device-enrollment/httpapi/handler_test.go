@@ -42,7 +42,7 @@ func (m *memoryStore) CreateChallenge(_ context.Context, challenge service.Chall
 	return challenge, nil
 }
 
-func (m *memoryStore) GetChallenge(_ context.Context, id service.ID) (service.Challenge, error) {
+func (m *memoryStore) GetChallenge(_ context.Context, _ service.Principal, id service.ID) (service.Challenge, error) {
 	challenge, ok := m.challenges[id.String()]
 	if !ok {
 		return service.Challenge{}, service.ErrEnrollmentRejected
