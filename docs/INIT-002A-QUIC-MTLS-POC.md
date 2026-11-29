@@ -38,6 +38,7 @@ The client private key is passed to Go TLS through the `crypto.Signer` interface
 - The certificate contains pseudonymous identifiers only; no email, account name or other unnecessary PII.
 - The certificate establishes device-key possession and device identity, not entitlement. Tenant/subscription authorization and egress policy remain server-side decisions.
 - The registry callback must be fast, deterministic and concurrency-safe. Production code must not make network calls from the TLS verification callback.
+- **Do not authorize immediately after Listener.Accept:** quic-go returns a connection before the TLS handshake is complete. The server must wait for HandshakeComplete and verify the connection has not failed before treating the peer identity as authenticated.
 - Production nodes need a bounded freshness policy for cached revocation/entitlement state, plus explicit session drain behavior for high-risk revocations.
 
 ## Not yet proven
