@@ -48,27 +48,36 @@ type Transcript struct {
 	ExpiresAtUnix uint64
 }
 
-// MarshalBinary encodes the normative v1 transcript:
-// prefix, three u16-length-prefixed UTF-8 strings and fixed-width fields.
+// MarshalBinary encodes the normative v1 transcript in its specified order.
 func (t Transcript) MarshalBinary() ([]byte, error) {
-	var out bytes.Buffer
-	out.WriteString(TranscriptVersion)
-
-	for name, value := range map[string]string{
-		"audience": t.Audience,
-		"tenant_id": t.TenantID,
-		"device_id": t.DeviceID,
-		"key_id": t.KeyID,
-	} {
-		if err := validateString(name, value); err != nil {
+	fields := []struct {
+		name  string
+		value string
+	}{
+		{"audience", t.Audience},
+		{"tenant_id", t.TenantID},
+		{"device_id", t.DeviceID},
+		{"key_id", t.KeyID},
+	}
+	for _, field := range fields {
+		if err := validateString(field.name, field.value); err != nil {
 			return nil, err
 		}
 	}
+	if t.Purpose != PurposeInitialEnrollment {
+		return nil, fmt.Errorf("%w: unsupported purpose", ErrInvalidField)
+	}
+	if t.ExpiresAtUnix == 0 {
+		return nil, fmt.Errorf("%w: zero expiry", ErrInvalidField)
+	}
 
+	var out bytes.Buffer
+	out.WriteString(TranscriptVersion)
 	writeString := func(value string) {
-		_ = binary.Write(&out, binary.BigEndian, uint16(len([]byte(value))))
+		_ = binary.Write(&out, binary.BigEndian, uint16(len(value)))
 		out.WriteString(value)
 	}
+
 	writeString(t.Audience)
 	out.Write(t.ChallengeID[:])
 	out.Write(t.Nonce[:])
@@ -83,7 +92,7 @@ func (t Transcript) MarshalBinary() ([]byte, error) {
 }
 
 func validateString(name, value string) error {
-	if value == "" || len([]byte(value)) > maxStringBytes || !utf8.ValidString(value) {
+	if value == "" || len(value) > maxStringBytes || !utf8.ValidString(value) {
 		return fmt.Errorf("%w: %s", ErrInvalidField, name)
 	}
 	for _, r := range value {
