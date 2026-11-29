@@ -181,8 +181,8 @@ func newTestChallenge(t *testing.T, principal service.Principal) service.Challen
 		OrganizationID: principal.OrganizationID, UserID: principal.UserID,
 		Platform: "android", DeviceID: newTestID(t).String(), KeyID: newTestID(t).String(),
 		Nonce: nonce, SPKIDER: spki, SPKIHash: sha256.Sum256(spki),
-		CSRHash: sha256.Sum256([]byte(fmt.Sprintf("csr-%s", newTestID(t).String()))),
-		Purpose: protocol.PurposeInitialEnrollment,
+		CSRHash:         sha256.Sum256([]byte(fmt.Sprintf("csr-%s", newTestID(t).String()))),
+		Purpose:         protocol.PurposeInitialEnrollment,
 		ExpiresAtUnixMS: uint64(time.Now().Add(5 * time.Minute).UnixMilli()),
 	}
 }
