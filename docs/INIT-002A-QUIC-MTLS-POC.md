@@ -1,6 +1,6 @@
 # INIT-002A — QUIC Initial-Handshake Device mTLS PoC
 
-**Status:** PoC implementation complete; CI Run #8 passed (dependency verification, positive/negative handshake tests, race detector and go vet). Pending PR review/merge. This is not production-ready device authentication.
+**Status:** PoC implementation complete; previous head passed CI Run #8. A follow-up test-hardening commit now rejects context timeouts as false-positive negative tests and is awaiting fresh CI validation. Pending PR review/merge. This is not production-ready device authentication.
 
 ## Objective
 
@@ -60,4 +60,4 @@ The client private key is passed to Go TLS through the `crypto.Signer` interface
 4. Add external signer integration tests using platform APIs, one OS at a time.
 5. Test revocation freshness and active-session drain before production rollout.
 
-**CI evidence:** [GitHub Actions Run #8](https://github.com/colinqd/NOVA/actions/runs/46241250768) completed successfully. All four validation stages passed. The invalid-credential cases currently use bounded handshake timeouts; test duration is intentionally visible in the job log and can be optimized separately.
+**CI evidence:** [GitHub Actions Run #8](https://github.com/colinqd/NOVA/actions/runs/46241250768) completed successfully for the previous test harness. The current head includes an additional assertion that a negative case must fail with an observed TLS/QUIC error, not merely a context deadline; fresh CI is required to validate this stricter condition.
