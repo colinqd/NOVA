@@ -142,6 +142,16 @@ func TestEnrollmentChallengeAndOneTimeCompletion(t *testing.T) {
 	}
 }
 
+func TestEnrollmentRejectsInvalidPlatform(t *testing.T) {
+	svc, store, _, csrDER, _ := testService(t)
+	if _, err := svc.CreateChallenge(context.Background(), testPrincipal, "ios-simulator-unknown", csrDER, "bad-platform"); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("unknown platform must be rejected, got %v", err)
+	}
+	if len(store.challenges) != 0 {
+		t.Fatal("invalid platform must not persist a challenge")
+	}
+}
+
 func TestEnrollmentRejectsWrongTenantAndUser(t *testing.T) {
 	svc, _, key, csrDER, _ := testService(t)
 	response, err := svc.CreateChallenge(context.Background(), testPrincipal, "android", csrDER, "request-002")
