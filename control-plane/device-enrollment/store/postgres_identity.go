@@ -17,8 +17,8 @@ var _ authn.PrincipalResolver = (*PostgresStore)(nil)
 // ResolvePrincipal maps a verified issuer+subject to a NOVA user and confirms
 // that user still has active membership in the path-selected organization.
 func (s *PostgresStore) ResolvePrincipal(ctx context.Context, issuer, subject, organizationID string) (service.Principal, error) {
-	if len(issuer) == 0 || len(issuer) > 512 || strings.TrimSpace(issuer) != issuer ||
-		len(subject) == 0 || len(subject) > 255 || strings.TrimSpace(subject) != subject {
+	if len(issuer) == 0 || len(issuer) > 512 || strings.TrimSpace(issuer) != issuer || strings.ContainsRune(issuer, 0) ||
+		len(subject) == 0 || len(subject) > 255 || strings.TrimSpace(subject) != subject || strings.ContainsRune(subject, 0) {
 		return service.Principal{}, service.ErrEnrollmentRejected
 	}
 	organizationUUID, err := uuidParam(organizationID)
