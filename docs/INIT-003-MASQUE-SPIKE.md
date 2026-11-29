@@ -1,6 +1,6 @@
 # INIT-003 — QUIC / MASQUE Technical Spike
 
-**Status:** upstream reference packages compile in CI; a CONNECT-UDP loopback end-to-end test has been added and awaits CI execution. CONNECT-IP packet tests, independent interoperability and performance evidence remain pending.
+**Status:** standards references pinned in separate Go modules; CONNECT-UDP loopback integration test is present but runtime CI validation is still pending. CONNECT-IP packet forwarding, independent interoperability and performance evidence remain pending.
 
 ## Objective
 Determine whether standard MASQUE over HTTP/3/QUIC meets NOVA's TCP, UDP and IP-tunneling requirements. Custom NOVA framing is not approved unless a measured standards gap remains.
@@ -14,27 +14,22 @@ Evaluate:
 - A narrow direct QUIC application protocol only as a measured comparison.
 - Existing VLESS/Xray and Hysteria 2 adapters as compatibility baselines.
 
-## Reference implementation findings (2026-11-29)
-- `quic-go/masque-go` implements RFC 9298 CONNECT-UDP and provides client and proxy implementations. The pinned module currently uses Go 1.26.0 and masque-go v0.6.0. License: MIT.
-- `quic-go/connect-ip-go` implements RFC 9484 CONNECT-IP and provides client and proxy implementations. The pinned module currently uses Go 1.26.0 and connect-ip-go v0.8.0. License: MIT.
-- `quic-go` documents HTTP/3, HTTP Datagrams, CONNECT-UDP and CONNECT-IP as separate packages. QUIC DATAGRAM support alone must not be mistaken for a full MASQUE implementation.
+## Reference implementations and dependency compatibility (2026-11-29)
+- `quic-go/masque-go v0.6.0` implements RFC 9298 CONNECT-UDP and provides client and proxy implementations. Its tagged go.mod pins `quic-go v0.63.0`; Go 1.26.0; MIT.
+- `quic-go/connect-ip-go v0.8.0` implements RFC 9484 CONNECT-IP and provides client and proxy implementations. Its tagged go.mod pins `quic-go v0.66.0`; Go 1.26.0; MIT.
+- These versions are intentionally kept in **separate Go modules** under `spikes/masque-reference` and `spikes/connect-ip-reference`. Combining them causes Go minimum-version selection to upgrade the CONNECT-UDP module's quic-go dependency to v0.66.0.
+- quic-go v0.66.0 includes a breaking HTTP/3 `HTTPStreamer.HTTPStream` behavior change. The runtime timeout observed when both libraries were placed in one module is consistent with this dependency mismatch; isolation is the corrective experiment, and must still pass CI before the issue is considered resolved.
+- QUIC DATAGRAM support alone is not a full MASQUE implementation. The two RFCs remain separate protocol layers and require dedicated reference implementations.
 - These packages provide protocol building blocks, not NOVA user/device identity, tenant authorization, quota accounting, billing or enterprise policy.
-- The CONNECT-UDP proxy path resolves a requested destination and opens a UDP socket. NOVA must validate tenant policy and prohibit private, loopback, link-local and metadata ranges before opening any socket.
+- The CONNECT-UDP proxy opens outbound UDP sockets. NOVA must validate tenant policy and prohibit private, loopback, link-local and metadata ranges before opening any socket.
 
-## Runtime test added
-`spikes/masque-reference/connect_udp_integration_test.go` creates a loopback-only UDP echo target and HTTP/3 MASQUE proxy using the pinned upstream reference client and proxy packages. It verifies:
-- Successful UDP datagram round-trip through CONNECT-UDP.
-- HTTP 401 for a request without the test authorization header.
-- HTTP 403 for a target outside the exact allowlist, with rejection before calling the upstream proxy's socket-opening method.
-- TLS server authentication with a generated, short-lived test certificate.
-
-This is functional same-library loopback coverage only. It does not prove independent implementation interoperability, QUIC mTLS/device identity, revoked-device handling, production egress enforcement or CONNECT-IP packet forwarding. CI execution is pending; no runtime pass is claimed yet.
-
-## Local execution constraint
-The earlier engineering container had Go 1.23.2 while the pinned upstream modules require Go 1.26.0; toolchain auto-download was blocked by outbound DNS/network restrictions. The branch's GitHub Actions workflow pins Go 1.26.0 to run the tests. No local build or performance result is claimed.
+## Current test coverage
+- CONNECT-UDP module: real loopback UDP echo through HTTP/3 CONNECT-UDP; missing authorization returns HTTP 401; target outside the exact test allowlist returns HTTP 403. The test uses synthetic TLS material and a test-only auth header.
+- CONNECT-IP module: package compile smoke only. No TUN creation, IP packet forwarding or packet interoperability is claimed.
+- These are same-library reference tests, not independent implementation interoperability.
+- CI executes each module separately with Go 1.26.0 and the race detector. Runtime pass remains pending until the workflow completes successfully.
 
 ## Test matrix
-- **Now in branch:** package compilation, CONNECT-UDP loopback UDP echo, unauthenticated rejection, exact destination allowlist rejection, test server certificate validation.
 - **Next:** QUIC initial-handshake client certificate authentication and external signer integration; revoked device and tenant/subscription authorization; DNS rebinding and destination policy; IPv4/IPv6; oversized datagrams; idle timeout; backpressure; concurrent flows and resource limits.
 - CONNECT-IP packet throughput, packet loss, jitter, MTU and test-TUN behavior.
 - TCP/HTTP/3 and UDP CONNECT-UDP throughput and p50/p95/p99 latency.
@@ -44,7 +39,7 @@ The earlier engineering container had Go 1.23.2 while the pinned upstream module
 - Independent MASQUE interoperability.
 
 ## Reproducibility
-Record Go version, module versions and checksums, OS/kernel, CPU, memory, NIC, network emulator settings, test duration, concurrency, raw non-sensitive results and scripts. No browsing-destination or payload logs may be retained in test artifacts.
+Record each module's Go version, module versions and checksums, OS/kernel, CPU, memory, NIC, network emulator settings, test duration, concurrency, raw non-sensitive results and scripts. Do not retain browsing-destination or payload logs in test artifacts.
 
 ## Decision gate
 Use the standard MASQUE stack if it meets latency, throughput, platform and interoperability requirements. Select a narrow NOVA application protocol only when a documented gap cannot be met by CONNECT-UDP/CONNECT-IP or a mature implementation. No custom cryptography or custom congestion control.
