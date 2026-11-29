@@ -258,11 +258,11 @@ WHERE request_id = $1 AND action = 'certificate_issued'
 		t.Fatal(err)
 	}
 	var terminalStatus string
-	var leaseOwner *string
-	if err := pool.QueryRow(ctx, "SELECT status, lease_owner FROM device_certificate_issuance_jobs WHERE id::text = $1", retried.ID.String()).Scan(&terminalStatus, &leaseOwner); err != nil {
+	var leaseOwner string
+	if err := pool.QueryRow(ctx, "SELECT status, COALESCE(lease_owner, '') FROM device_certificate_issuance_jobs WHERE id::text = $1", retried.ID.String()).Scan(&terminalStatus, &leaseOwner); err != nil {
 		t.Fatal(err)
 	}
-	if terminalStatus != "terminal_failed" || leaseOwner != nil {
+	if terminalStatus != "terminal_failed" || leaseOwner != "" {
 		t.Fatalf("terminal job lease state invalid: status=%s lease_owner=%v", terminalStatus, leaseOwner)
 	}
 
