@@ -10,10 +10,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/colinqd/NOVA/control-plane/device-enrollment/service"
-	"github.com/colinqd/NOVA/control-plane/device-enrollment/worker"
 	"github.com/colinqd/NOVA/control-plane/device-enrollment/worker"
 )
 
