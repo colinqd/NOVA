@@ -28,7 +28,7 @@ type VerifiedIdentity struct {
 // AccessTokenVerifier must validate the access token's cryptographic signature
 // or introspection result, exact issuer, configured audience/resource, expiry,
 // not-before, token type and allowed algorithms before returning claims. It
-// must support key rotation and must never accept alg=none. This interface
+// must support key rotation and must never accept alg=none. Return ErrTokenVerifierUnavailable for transient discovery/JWKS/introspection outages. This interface
 // deliberately leaves provider-specific JWT/introspection details to the
 // selected OIDC provider adapter.
 type AccessTokenVerifier interface {
