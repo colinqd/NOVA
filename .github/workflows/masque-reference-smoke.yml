@@ -34,9 +34,7 @@ jobs:
         with:
           go-version: '1.26.0'
           cache: false
-      - name: Resolve and verify dependencies
-        run: go mod tidy
+      - name: Verify module manifest and checksums are tidy
+        run: go mod tidy -diff
       - name: Compile reference packages
         run: go test ./...
-      - name: Inspect resulting module manifest
-        run: cat go.mod
