@@ -35,3 +35,7 @@ go vet ./...
 ## HTTP API prototype
 
 The httpapi package exposes POST challenge/completion handlers. The authn middleware resolves a verified issuer+subject to an explicit NOVA user identity and active membership for the organization ID in the tenant-scoped route path. The Postgres resolver checks identity, user, organization and membership status on every request. The host must inject a provider-specific access-token verifier and distributed RateLimiter; no OIDC provider adapter or limiter implementation is selected yet. Migration 0004 adds explicit issuer+subject mappings; email-based auto-linking is prohibited. See docs/INIT-007-HTTP-API.md.
+
+## Distributed rate limiting
+
+The ratelimit package implements shared PostgreSQL fixed-window counters per organization/user/operation. Default prototype thresholds are configurable (5 challenge requests/minute, 10 completion requests/minute). DB failures fail closed; gateway/IP DDoS controls and an expired-bucket cleanup worker remain deployment tasks. See docs/INIT-007-RATE-LIMIT.md.
