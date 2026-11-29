@@ -17,7 +17,7 @@ The client certificate must contain exactly one URI SAN:
 
 `spiffe://device.nova/tenant/{tenant-id}/device/{device-id}`
 
-The SAN carries pseudonymous identifiers only. The server validates the certificate chain, validity and client-auth EKU through Go TLS, then checks device status and tenant binding against a server-side registry. Tenant identity is not accepted from HTTP headers or client-supplied metadata.
+The SAN carries pseudonymous identifiers only. The server must wait for quic-go's HandshakeComplete signal before treating the accepted connection as authenticated; Listener.Accept alone is not an authentication boundary. The server validates the certificate chain, validity and client-auth EKU through Go TLS, then checks device status and tenant binding against a server-side registry. Tenant identity is not accepted from HTTP headers or client-supplied metadata.
 
 ## What this proves
 
