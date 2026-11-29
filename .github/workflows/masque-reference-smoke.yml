@@ -56,7 +56,7 @@ jobs:
       - name: Verify CONNECT-IP dependencies
         working-directory: spikes/connect-ip-reference
         run: go mod download && go mod verify
-      - name: Run CONNECT-IP compile smoke test
+      - name: Run CONNECT-IP packet integration tests
         working-directory: spikes/connect-ip-reference
         run: go test -count=1 ./...
       - name: Run CONNECT-IP race detector
