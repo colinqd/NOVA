@@ -6,7 +6,6 @@ require github.com/quic-go/connect-ip-go v0.8.0
 
 require (
 	github.com/dunglas/httpsfv v1.1.1 // indirect
-	github.com/quic-go/go-ossfuzz-seeds v0.1.0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.66.0 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
