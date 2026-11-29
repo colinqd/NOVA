@@ -54,7 +54,7 @@ func (m *memoryStore) CreateChallenge(_ context.Context, challenge Challenge, ke
 	return cloneChallenge(challenge), nil
 }
 
-func (m *memoryStore) GetChallenge(_ context.Context, id ID) (Challenge, error) {
+func (m *memoryStore) GetChallenge(_ context.Context, _ Principal, id ID) (Challenge, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	challenge, ok := m.challenges[id]
