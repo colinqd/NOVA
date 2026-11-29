@@ -1,6 +1,6 @@
 # INIT-003 — QUIC / MASQUE Technical Spike
 
-**Status:** standards references are pinned in separate Go modules. CONNECT-UDP, CONNECT-IP packet transport and privileged Linux TUN/UDP forwarding pass on GitHub Actions. Independent-peer interoperability, production authentication and performance evidence remain pending.
+**Status:** standards references are pinned in separate Go modules. CONNECT-UDP loopback and CONNECT-IP packet transport, privileged Linux TUN/UDP forwarding, and independent RFC 9484 interoperability between Rust Quinn/h3 and Go quic-go have passed on GitHub Actions. Independent CONNECT-UDP interoperability, production authentication and performance evidence remain pending.
 
 ## Objective
 Determine whether standard MASQUE over HTTP/3/QUIC meets NOVA's TCP, UDP and IP-tunneling requirements. Custom NOVA framing is not approved unless a measured standards gap remains.
@@ -31,6 +31,7 @@ Evaluate:
 - Missing test authorization returns HTTP 401.
 - A target outside the exact test allowlist returns HTTP 403 before the upstream proxy opens an outbound UDP socket.
 - Go race detector passes.
+- This is same-library client/proxy coverage; an independent RFC 9298 peer has not yet been tested.
 
 **CONNECT-IP packet transport — passed**
 - Client and proxy establish an HTTP/3 CONNECT-IP session on IPv4 loopback.
@@ -39,6 +40,14 @@ Evaluate:
 - The test verifies source/destination preservation, TTL decrement and IPv4 header checksum recalculation.
 - Go race detector passes.
 
+**CONNECT-IP independent implementation interoperability — passed**
+- The independent peer is `howyay/connect-ip-rs` pinned to commit `2f2ffbb019fd13ac9141eac6f5f0d547c7c62d09` (Rust Quinn + Hyperium h3).
+- Its Rust client connects to NOVA's current `connect-ip-go v0.8.0 / quic-go v0.66.0` HTTP/3 proxy, not to the peer repository's historical Go server.
+- The two implementations exchange HTTP/3 CONNECT-IP address-assignment and route-advertisement capsules.
+- Three IPv4 packets are sent from the Rust client and returned by the Go proxy. The test checks the reverse-direction source/destination addresses, TTL decrement to 63 and valid IPv4 header checksum on each reply.
+- Only the test launcher and synthetic IPv4 fixture are adapted by `scripts/interop/patch-connect-ip-rs.py`; the Rust Quinn/h3 protocol implementation remains the pinned upstream implementation.
+- GitHub Actions reports `All 3 packets echoed successfully — interop verified!`; Cargo test 1/1 passed.
+
 **Linux TUN / kernel forwarding — passed**
 - A privileged Linux-only test creates separate client and server network namespaces, each with its own TUN interface, /32 address and route.
 - A UDP request from a socket in the client namespace is routed by the kernel into the client TUN, forwarded through the CONNECT-IP session, and injected via the server TUN into the server namespace's kernel.
@@ -46,13 +55,13 @@ Evaluate:
 - TUN interfaces and namespaces are test-scoped and cleaned up. The runner's default network namespace is not modified.
 
 **Scope boundaries**
-- CONNECT-UDP and CONNECT-IP tests use the upstream client and proxy packages; they are not independent-peer interoperability tests.
+- Independent implementation interoperability is currently demonstrated for CONNECT-IP only; CONNECT-UDP still needs an independent RFC 9298 peer.
 - The TUN test covers Linux IPv4 UDP forwarding only. IPv6, MTU/fragmentation, packet loss, handover, route changes and large-scale concurrency are not yet covered.
 - Synthetic test TLS certificates and bearer headers do not validate NOVA device mTLS, platform-held private keys, external signers, revocation, tenant authorization or production egress policy.
 - No throughput, latency percentile, CPU/RSS, weak-network or handover benchmark is claimed.
 
 ## Test matrix
-- Independent CONNECT-UDP and CONNECT-IP interoperability with another MASQUE implementation.
+- Independent CONNECT-UDP (RFC 9298) interoperability with another MASQUE implementation.
 - IPv4/IPv6, MTU behavior, fragmentation, packet loss, route changes, interface teardown and mobile handover.
 - QUIC initial-handshake client certificate authentication and external signer integration; revoked-device and tenant/subscription authorization.
 - DNS rebinding and destination policy; oversized datagrams; idle timeout; backpressure; concurrent flows and resource limits.
