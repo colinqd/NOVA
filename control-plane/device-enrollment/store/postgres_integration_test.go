@@ -201,7 +201,7 @@ func newTestID(t *testing.T) service.ID {
 func assertCount(t *testing.T, ctx context.Context, pool *pgxpool.Pool, table, column, value string, want int) {
 	t.Helper()
 	var count int
-	query := fmt.Sprintf("SELECT count(*) FROM %s WHERE %s = $1", table, column)
+	query := fmt.Sprintf("SELECT count(*) FROM %s WHERE %s::text = $1", table, column)
 	if err := pool.QueryRow(ctx, query, value).Scan(&count); err != nil {
 		t.Fatal(err)
 	}
