@@ -16,7 +16,8 @@ import (
 const (
 	// TranscriptVersion is the domain-separation prefix for enrollment PoP v1.
 	TranscriptVersion = "NOVA-DEVICE-ENROLLMENT\x00V1\x00"
-	maxStringBytes    = 1024
+	maxAudienceBytes  = 255
+	maxIdentifierSize = 128
 )
 
 var (
@@ -36,38 +37,39 @@ const (
 // these values from its persisted challenge record, never from a client
 // supplied serialized transcript.
 type Transcript struct {
-	Audience      string
-	ChallengeID   [16]byte
-	Nonce         [32]byte
-	TenantID      string
-	DeviceID      string
-	KeyID         string
-	SPKISHA256    [32]byte
-	CSRSHA256     [32]byte
-	Purpose       Purpose
-	ExpiresAtUnix uint64
+	Audience       string
+	ChallengeID    [16]byte
+	Nonce          [32]byte
+	TenantID       string
+	DeviceID       string
+	KeyID          string
+	SPKISHA256     [32]byte
+	CSRSHA256      [32]byte
+	Purpose        Purpose
+	ExpiresAtUnixMS uint64
 }
 
 // MarshalBinary encodes the normative v1 transcript in its specified order.
 func (t Transcript) MarshalBinary() ([]byte, error) {
-	fields := []struct {
+	if err := validateAudience(t.Audience); err != nil {
+		return nil, err
+	}
+	for _, field := range []struct {
 		name  string
 		value string
 	}{
-		{"audience", t.Audience},
 		{"tenant_id", t.TenantID},
 		{"device_id", t.DeviceID},
 		{"key_id", t.KeyID},
-	}
-	for _, field := range fields {
-		if err := validateString(field.name, field.value); err != nil {
+	} {
+		if err := validateIdentifier(field.name, field.value); err != nil {
 			return nil, err
 		}
 	}
 	if t.Purpose != PurposeInitialEnrollment {
 		return nil, fmt.Errorf("%w: unsupported purpose", ErrInvalidField)
 	}
-	if t.ExpiresAtUnix == 0 {
+	if t.ExpiresAtUnixMS == 0 {
 		return nil, fmt.Errorf("%w: zero expiry", ErrInvalidField)
 	}
 
@@ -87,17 +89,36 @@ func (t Transcript) MarshalBinary() ([]byte, error) {
 	out.Write(t.SPKISHA256[:])
 	out.Write(t.CSRSHA256[:])
 	out.WriteByte(byte(t.Purpose))
-	_ = binary.Write(&out, binary.BigEndian, t.ExpiresAtUnix)
+	_ = binary.Write(&out, binary.BigEndian, t.ExpiresAtUnixMS)
 	return out.Bytes(), nil
 }
 
-func validateString(name, value string) error {
-	if value == "" || len(value) > maxStringBytes || !utf8.ValidString(value) {
-		return fmt.Errorf("%w: %s", ErrInvalidField, name)
+func validateAudience(value string) error {
+	if value == "" || len(value) > maxAudienceBytes || !utf8.ValidString(value) {
+		return fmt.Errorf("%w: audience", ErrInvalidField)
 	}
 	for _, r := range value {
 		if r == 0 {
-			return fmt.Errorf("%w: %s contains NUL", ErrInvalidField, name)
+			return fmt.Errorf("%w: audience contains NUL", ErrInvalidField)
+		}
+	}
+	return nil
+}
+
+func validateIdentifier(name, value string) error {
+	if len(value) == 0 || len(value) > maxIdentifierSize {
+		return fmt.Errorf("%w: %s length", ErrInvalidField, name)
+	}
+	isAlphaNumeric := func(b byte) bool {
+		return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
+	}
+	if !isAlphaNumeric(value[0]) {
+		return fmt.Errorf("%w: %s grammar", ErrInvalidField, name)
+	}
+	for i := 1; i < len(value); i++ {
+		b := value[i]
+		if !isAlphaNumeric(b) && b != '.' && b != '_' && b != ':' && b != '-' {
+			return fmt.Errorf("%w: %s grammar", ErrInvalidField, name)
 		}
 	}
 	return nil
