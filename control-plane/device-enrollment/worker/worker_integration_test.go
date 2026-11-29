@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/colinqd/NOVA/control-plane/device-enrollment/service"
@@ -114,11 +115,43 @@ func TestPostgresEnrollmentToCertificateActivation(t *testing.T) {
 	if err := pool.Ping(ctx); err != nil {
 		t.Fatal(err)
 	}
-	persistence, err := store.NewPostgresStore(pool)
+	principal := createWorkerTestPrincipal(t, ctx, pool)
+
+	apiConfig, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	principal := createWorkerTestPrincipal(t, ctx, pool)
+	apiConfig.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, "SET ROLE nova_api")
+		return err
+	}
+	apiPool, err := pgxpool.NewWithConfig(ctx, apiConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer apiPool.Close()
+	apiPersistence, err := store.NewPostgresStore(apiPool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	workerConfig, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	workerConfig.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, "SET ROLE nova_ca_worker")
+		return err
+	}
+	workerPool, err := pgxpool.NewWithConfig(ctx, workerConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer workerPool.Close()
+	workerPersistence, err := store.NewPostgresStore(workerPool)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	deviceKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -131,7 +164,7 @@ func TestPostgresEnrollmentToCertificateActivation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	enrollment, err := service.New(persistence, "https://control.example.test", 5*time.Minute)
+	enrollment, err := service.New(apiPersistence, "https://control.example.test", 5*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +183,7 @@ func TestPostgresEnrollmentToCertificateActivation(t *testing.T) {
 	}
 
 	issuer := newEphemeralIntegrationCA(t)
-	certificateWorker, err := worker.New(persistence, issuer, worker.Config{
+	certificateWorker, err := worker.New(workerPersistence, issuer, worker.Config{
 		WorkerID:       "integration-worker-1",
 		LeaseDuration:  time.Minute,
 		CertificateTTL: 24 * time.Hour,
@@ -237,7 +270,7 @@ WHERE request_id = $1 AND action = 'certificate_issued'
 	if _, err := enrollment.CompleteEnrollment(ctx, principal, retryChallenge.ChallengeID, retryCSR, retryProof); err != nil {
 		t.Fatal(err)
 	}
-	firstClaim, found, err := persistence.ClaimNext(ctx, "crashed-worker", time.Millisecond)
+	firstClaim, found, err := workerPersistence.ClaimNext(ctx, "crashed-worker", time.Millisecond)
 	if err != nil || !found {
 		t.Fatalf("first lease claim: found=%v err=%v", found, err)
 	}
@@ -246,7 +279,7 @@ WHERE request_id = $1 AND action = 'certificate_issued'
 	if err != nil || !found || reclaimed.ID != firstClaim.ID || reclaimed.Attempts != firstClaim.Attempts+1 {
 		t.Fatalf("expired lease reclaim: found=%v attempts=%d err=%v", found, reclaimed.Attempts, err)
 	}
-	if err := persistence.MarkRetryable(ctx, reclaimed.ID, "recovery-worker", "test_retry", time.Millisecond); err != nil {
+	if err := workerPersistence.MarkRetryable(ctx, reclaimed.ID, "recovery-worker", "test_retry", time.Millisecond); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(5 * time.Millisecond)
@@ -254,7 +287,7 @@ WHERE request_id = $1 AND action = 'certificate_issued'
 	if err != nil || !found || retried.ID != firstClaim.ID || retried.Attempts != reclaimed.Attempts+1 {
 		t.Fatalf("retryable job claim: found=%v attempts=%d err=%v", found, retried.Attempts, err)
 	}
-	if err := persistence.MarkTerminal(ctx, retried.ID, "terminal-worker", "test_terminal"); err != nil {
+	if err := workerPersistence.MarkTerminal(ctx, retried.ID, "terminal-worker", "test_terminal"); err != nil {
 		t.Fatal(err)
 	}
 	var terminalStatus string
