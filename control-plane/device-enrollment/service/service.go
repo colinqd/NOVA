@@ -133,12 +133,12 @@ func New(store Store, audience string, ttl time.Duration) (*Service, error) {
 // The client should hash Transcript with SHA-256 and sign that digest using
 // ECDSA P-256. The server independently reconstructs it from Store data.
 type ChallengeResponse struct {
-	ChallengeID    string
-	DeviceID       string
-	KeyID          string
-	Nonce          [32]byte
+	ChallengeID     string
+	DeviceID        string
+	KeyID           string
+	Nonce           [32]byte
 	ExpiresAtUnixMS uint64
-	Transcript     []byte
+	Transcript      []byte
 }
 
 // CreateChallenge validates a signed P-256 CSR, allocates server-generated
