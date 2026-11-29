@@ -134,6 +134,9 @@ func TestEnrollmentChallengeAndOneTimeCompletion(t *testing.T) {
 	if !store.jobs[mustParseID(t, jobID)] {
 		t.Fatal("issuance job was not enqueued")
 	}
+	if _, err := svc.CreateChallenge(context.Background(), testPrincipal, csrDER, "request-001"); !errors.Is(err, ErrIdempotencyConflict) {
+		t.Fatalf("completed idempotency key must not return a consumed challenge, got %v", err)
+	}
 	if _, err := svc.CompleteEnrollment(context.Background(), testPrincipal, response.ChallengeID, csrDER, signature); !errors.Is(err, ErrEnrollmentRejected) {
 		t.Fatalf("replay must be rejected, got %v", err)
 	}
