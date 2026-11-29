@@ -4,8 +4,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"fmt"
-	"net/url"
+		"net/url"
 	"regexp"
 	"strings"
 )
@@ -35,10 +34,11 @@ func (r DeviceRegistryMap) LookupDevice(deviceID string) (DeviceRecord, bool) {
 // only accepted URI SAN form: spiffe://device.nova/tenant/{tenant}/device/{device}.
 func ParseDeviceURI(uri *url.URL) (tenantID, deviceID string, err error) {
 	if uri == nil || uri.Scheme != "spiffe" || uri.Host != "device.nova" ||
-		uri.User != nil || uri.RawQuery != "" || uri.Fragment != "" {
+		uri.User != nil || uri.RawQuery != "" || uri.ForceQuery || uri.Fragment != "" || uri.RawPath != "" {
 		return "", "", errors.New("invalid device URI SAN authority")
 	}
-	parts := strings.Split(strings.Trim(uri.Path, "/"), "/")
+	if !strings.HasPrefix(uri.Path, "/") || strings.HasSuffix(uri.Path, "/") { return "", "", errors.New("non-canonical device URI SAN path") }
+	parts := strings.Split(strings.TrimPrefix(uri.Path, "/"), "/")
 	if len(parts) != 4 || parts[0] != "tenant" || parts[2] != "device" ||
 		!identifierPattern.MatchString(parts[1]) || !identifierPattern.MatchString(parts[3]) {
 		return "", "", errors.New("invalid device URI SAN path")
@@ -72,7 +72,7 @@ func NewServerTLSConfig(clientCAs *x509.CertPool, registry DeviceRegistry) (*tls
 			}
 			record, ok := registry.LookupDevice(deviceID)
 			if !ok {
-				return fmt.Errorf("unknown device")
+				return errors.New("unknown device")
 			}
 			if !record.Active {
 				return errors.New("device is revoked or inactive")
