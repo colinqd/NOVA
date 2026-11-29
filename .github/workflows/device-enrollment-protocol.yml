@@ -1,0 +1,38 @@
+name: Device enrollment protocol
+
+on:
+  push:
+    branches: [feat/init-007-enrollment-protocol]
+    paths:
+      - "control-plane/device-enrollment/**"
+      - ".github/workflows/device-enrollment-protocol.yml"
+  pull_request:
+    paths:
+      - "control-plane/device-enrollment/**"
+      - ".github/workflows/device-enrollment-protocol.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  protocol:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: control-plane/device-enrollment
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up Go
+        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32
+        with:
+          go-version: "1.26.0"
+          cache: true
+          cache-dependency-path: control-plane/device-enrollment/go.mod
+      - name: Verify formatting
+        run: test -z "$(gofmt -l .)"
+      - name: Test
+        run: go test -race -count=1 ./...
+      - name: Vet
+        run: go vet ./...
