@@ -263,10 +263,24 @@ func createTUN(t *testing.T, namespace, requestedName, address, peerRoute string
 		var ifr [40]byte // Linux amd64 struct ifreq
 		copy(ifr[:16], requestedName)
 		binary.LittleEndian.PutUint16(ifr[16:18], uint16(iffTUN|iffNoPI))
-		_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, file.Fd(), tunSetIFF, uintptr(unsafe.Pointer(&ifr[0])))
-		if errno != 0 {
+		rawConn, rawErr := file.SyscallConn()
+		if rawErr != nil {
 			_ = file.Close()
-			return errno
+			return rawErr
+		}
+		var ioctlErr error
+		if controlErr := rawConn.Control(func(fd uintptr) {
+			_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, tunSetIFF, uintptr(unsafe.Pointer(&ifr[0])))
+			if errno != 0 {
+				ioctlErr = errno
+			}
+		}); controlErr != nil {
+			_ = file.Close()
+			return controlErr
+		}
+		if ioctlErr != nil {
+			_ = file.Close()
+			return ioctlErr
 		}
 		actualName := strings.TrimRight(string(ifr[:16]), "\x00")
 		if err := runIP("addr", "add", address, "dev", actualName); err != nil {
