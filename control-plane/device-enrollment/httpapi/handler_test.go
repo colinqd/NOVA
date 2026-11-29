@@ -178,7 +178,7 @@ func TestHandlerRequiresPrincipalAndRateLimit(t *testing.T) {
 	}
 
 	limited, _, _, _ := testHandler(t, fixedLimiter{allow: false})
-	req = httptest.NewRequest(http.MethodPost, challengePath, bytes.NewBufferString("{}"))
+	req = httptest.NewRequest(http.MethodPost, challengePathFor(testPrincipal()), bytes.NewBufferString("{}"))
 	req.Header.Set("Content-Type", "application/json")
 	req = req.WithContext(WithPrincipal(req.Context(), testPrincipal()))
 	recorder = httptest.NewRecorder()
