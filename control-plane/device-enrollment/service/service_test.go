@@ -12,8 +12,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/colinqd/NOVA/control-plane/device-enrollment/protocol"
 )
 
 var testPrincipal = Principal{
@@ -262,5 +260,3 @@ func mustParseID(t *testing.T, value string) ID {
 	return id
 }
 
-// Ensure the service uses the same protocol verifier exposed to transport clients.
-var _ = protocol.PurposeInitialEnrollment
