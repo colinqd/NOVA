@@ -41,7 +41,8 @@ func TestPostgresDeviceRevocationIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	apiConfig.MaxConns = 1
+	apiConfig.MaxConns = 4
+	apiConfig.MinConns = 4
 	apiConfig.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
 		_, err := conn.Exec(ctx, "SET ROLE nova_api")
 		return err
@@ -103,6 +104,25 @@ VALUES ($1, $2, 'member', 'active')
 		t.Fatalf("cross-user member revocation error=%v, want rejected", err)
 	}
 
+	// Organization admins may revoke another member's device.
+	var adminUserID string
+	if err := ownerPool.QueryRow(ctx, `
+INSERT INTO users (email, status) VALUES ($1, 'active') RETURNING id::text
+`, fmt.Sprintf("revocation-admin-%d@example.test", time.Now().UnixNano())).Scan(&adminUserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ownerPool.Exec(ctx, `
+INSERT INTO memberships (organization_id, user_id, role, status)
+VALUES ($1, $2, 'admin', 'active')
+`, principal.OrganizationID, adminUserID); err != nil {
+		t.Fatal(err)
+	}
+	adminPrincipal := service.Principal{OrganizationID: principal.OrganizationID, UserID: adminUserID}
+	adminResult, err := svc.RevokeDevice(ctx, adminPrincipal, otherDeviceID, "admin_action", "request-admin", "admin-key")
+	if err != nil || !adminResult.Changed {
+		t.Fatalf("admin revocation result=%+v error=%v", adminResult, err)
+	}
+
 	// A principal from a different tenant cannot target the device.
 	otherTenant := createTestPrincipal(t, ctx, ownerPool)
 	if _, err := svc.RevokeDevice(ctx, otherTenant, otherDeviceID, "admin_action", "request-cross-tenant", "cross-tenant-key"); !errors.Is(err, service.ErrEnrollmentRejected) {
@@ -133,13 +153,25 @@ VALUES ($1, $2, 'member', 'active')
 		t.Fatalf("concurrent results=%+v, %+v; want same sequence and one state transition", results[0], results[1])
 	}
 
-	// Transaction-local tenant GUCs must not survive a pooled transaction.
-	var leaked string
-	if err := apiPool.QueryRow(ctx, "SELECT COALESCE(current_setting('nova.organization_id', true), '')").Scan(&leaked); err != nil {
-		t.Fatal(err)
+	// Transaction-local tenant GUCs must not survive any pooled transaction.
+	// Acquire all four connections simultaneously so each pool connection is checked.
+	connections := make([]*pgxpool.Conn, 0, 4)
+	for i := 0; i < 4; i++ {
+		conn, err := apiPool.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		connections = append(connections, conn)
 	}
-	if leaked != "" {
-		t.Fatalf("tenant context leaked into pooled connection: %q", leaked)
+	for _, conn := range connections {
+		var leaked string
+		if err := conn.QueryRow(ctx, "SELECT COALESCE(current_setting('nova.organization_id', true), '')").Scan(&leaked); err != nil {
+			t.Fatal(err)
+		}
+		if leaked != "" {
+			t.Fatalf("tenant context leaked into pooled connection: %q", leaked)
+		}
+		conn.Release()
 	}
 
 	// Runtime API credentials receive EXECUTE on the revocation function, not
