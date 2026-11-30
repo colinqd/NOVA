@@ -47,10 +47,10 @@ type Batch struct {
 	AfterSequence   int64
 	CurrentSequence int64
 	OfferedThrough  int64
-	HasMore        bool
-	Stale          bool
-	LastAppliedAt  *time.Time
-	Events         []Event
+	HasMore         bool
+	Stale           bool
+	LastAppliedAt   *time.Time
+	Events          []Event
 }
 
 type Cursor struct {
