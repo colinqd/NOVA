@@ -159,6 +159,9 @@ LIMIT $4
 	if len(events) == 0 && lastSequence < currentSequence {
 		return nodesync.Batch{}, nodesync.ErrCursorGap
 	}
+	if !hasMore && len(events) > 0 && events[len(events)-1].Sequence < currentSequence {
+		return nodesync.Batch{}, nodesync.ErrCursorGap
+	}
 
 	offeredThrough := lastSequence
 	if len(events) > 0 {
