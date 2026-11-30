@@ -121,11 +121,14 @@ func (s *Service) Rotate(ctx context.Context, nodeID, presentedSerial, presented
 
 	var oldCertID, oldIssuerID, oldSerial, oldFingerprint string
 	err = tx.QueryRowContext(ctx, `SELECT certificate_id::text, issuer_id::text, serial_number, sha256_fingerprint
-		FROM nova_control.node_certificates
-		WHERE node_id=$1::uuid AND lower(serial_number)=lower($2)
-		  AND lower(sha256_fingerprint)=lower($3) AND status='active'
-		  AND not_before <= CURRENT_TIMESTAMP AND not_after > CURRENT_TIMESTAMP
-		FOR UPDATE`, nodeID, presentedSerial, presentedFingerprint).Scan(
+		FROM nova_control.node_certificates c
+		JOIN nova_control.node_certificate_issuers i ON i.issuer_id=c.issuer_id
+		WHERE c.node_id=$1::uuid AND lower(c.serial_number)=lower($2)
+		  AND lower(c.sha256_fingerprint)=lower($3) AND c.status='active'
+		  AND c.not_before <= CURRENT_TIMESTAMP AND c.not_after > CURRENT_TIMESTAMP
+		  AND i.status IN ('active','retiring')
+		  AND i.not_before <= CURRENT_TIMESTAMP AND i.not_after > CURRENT_TIMESTAMP
+		FOR UPDATE OF c`, nodeID, presentedSerial, presentedFingerprint).Scan(
 		&oldCertID, &oldIssuerID, &oldSerial, &oldFingerprint)
 	if errors.Is(err, sql.ErrNoRows) { return RotationResult{}, ErrNotAuthorized }
 	if err != nil { return RotationResult{}, fmt.Errorf("nodelifecycle: lock current certificate: %w", err) }
@@ -239,7 +242,7 @@ func (s *Service) RevokeNode(ctx context.Context, nodeID, actorID, correlationID
 	if errors.Is(err, sql.ErrNoRows) { return ErrNotAuthorized }
 	if err != nil { return fmt.Errorf("nodelifecycle: lock node: %w", err) }
 	if state == "revoked" { return ErrInvalidState }
-	now := time.Now().UTC()
+	now := s.now().UTC()
 	_, err = tx.ExecContext(ctx, `UPDATE nova_control.nodes SET state='revoked', revoked_at=$2, updated_at=$2 WHERE node_id=$1::uuid`, nodeID, now)
 	if err != nil { return fmt.Errorf("nodelifecycle: revoke node: %w", err) }
 	_, err = tx.ExecContext(ctx, `UPDATE nova_control.node_certificates
