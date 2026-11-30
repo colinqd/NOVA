@@ -281,7 +281,7 @@ func (s *Service) RevokeCertificate(ctx context.Context, nodeID, serial, fingerp
 		RETURNING certificate_id::text`, nodeID, serial, fingerprint).Scan(&certID)
 	if errors.Is(err, sql.ErrNoRows) { return ErrNotAuthorized }
 	if err != nil { return fmt.Errorf("nodelifecycle: revoke certificate: %w", err) }
-	details := fmt.Sprintf(`{"reason":"%s","fingerprint":"%s"}`, escapeJSON(reason), strings.ToLower(fingerprint))
+	details := fmt.Sprintf(`{"reason":"%s","fingerprint":"%s","serial":"%s"}`, escapeJSON(reason), strings.ToLower(fingerprint), strings.ToLower(serial))
 	if err := appendAudit(ctx, tx, nodeID, org, "certificate_revoked", actorID, correlationID, details); err != nil { return err }
 	if err := appendOutbox(ctx, tx, nodeID, org, "certificate_revoked", details); err != nil { return err }
 	if err := tx.Commit(); err != nil { return fmt.Errorf("nodelifecycle: commit certificate revoke: %w", err) }
