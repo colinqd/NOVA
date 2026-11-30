@@ -93,16 +93,19 @@ func TestIsFreshRequiresRecentNonFutureAcknowledgement(t *testing.T) {
 	recent := now.Add(-4 * time.Minute)
 	stale := now.Add(-6 * time.Minute)
 	future := now.Add(time.Minute)
-	if !IsFresh(&recent, now, DefaultFreshnessAge) {
+	if !IsFresh(&recent, 4, 4, now, DefaultFreshnessAge) {
 		t.Fatal("four-minute-old acknowledgement should be fresh")
 	}
-	if IsFresh(&stale, now, DefaultFreshnessAge) {
+	if IsFresh(&stale, 4, 4, now, DefaultFreshnessAge) {
 		t.Fatal("six-minute-old acknowledgement should be stale")
 	}
-	if IsFresh(&future, now, DefaultFreshnessAge) {
+	if IsFresh(&future, 4, 4, now, DefaultFreshnessAge) {
 		t.Fatal("future acknowledgement should be stale")
 	}
-	if IsFresh(nil, now, DefaultFreshnessAge) {
+	if IsFresh(nil, 4, 4, now, DefaultFreshnessAge) {
 		t.Fatal("missing acknowledgement should be stale")
+	}
+	if IsFresh(&recent, 3, 4, now, DefaultFreshnessAge) {
+		t.Fatal("a node behind the event head must be stale even with a recent acknowledgement")
 	}
 }
