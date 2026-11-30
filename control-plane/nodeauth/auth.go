@@ -163,6 +163,14 @@ func StreamServerInterceptorWithSessions(resolver Resolver, sessions SessionRegi
 				return status.Error(codes.Unavailable, "node session registration unavailable")
 			}
 			defer unregister()
+			// Close the authenticate/register race: a revocation may commit after
+			// the first lookup but before this session enters the local registry.
+			// Re-check after registration; a later revocation will now find this
+			// session and cancel it through the event consumer.
+			confirmed, confirmErr := authenticate(streamCtx, resolver)
+			if confirmErr != nil || confirmed != principal {
+				return status.Error(codes.Unauthenticated, "node authorization changed during stream setup")
+			}
 		}
 		wrapped := &principalServerStream{ServerStream: stream, ctx: streamCtx}
 		return handler(srv, wrapped)
