@@ -6,7 +6,6 @@ import (
 	"errors"
 	"testing"
 	"time"
-
 )
 
 type fakeStore struct {
