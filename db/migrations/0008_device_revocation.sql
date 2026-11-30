@@ -42,6 +42,17 @@ GRANT INSERT ON device_state_events TO nova_device_lifecycle_guard;
 GRANT EXECUTE ON FUNCTION public.nova_assert_active_principal(UUID, UUID, UUID, UUID)
   TO nova_device_lifecycle_guard;
 
+-- Prevent the ordinary API role from forging device_revoked events or
+-- pre-claiming revocation idempotency keys. Only the guarded function may do so.
+DROP POLICY device_events_api ON device_state_events;
+CREATE POLICY device_events_api ON device_state_events
+  FOR ALL TO nova_api
+  USING (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid)
+  WITH CHECK (
+    organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid
+    AND action <> 'device_revoked'
+  );
+
 CREATE POLICY memberships_lifecycle_guard ON memberships
   FOR SELECT TO nova_device_lifecycle_guard USING (status = 'active');
 
@@ -112,6 +123,7 @@ DECLARE
   membership_role TEXT;
   existing_device_id UUID;
   existing_sequence BIGINT;
+  existing_reason_code TEXT;
   current_device_status TEXT;
   revoked_certificate_count INTEGER;
   revoked_key_count INTEGER;
@@ -178,15 +190,15 @@ BEGIN
     RAISE EXCEPTION 'not authorized to revoke this device' USING ERRCODE = '42501';
   END IF;
 
-  SELECT e.device_id, e.sequence
-    INTO existing_device_id, existing_sequence
+  SELECT e.device_id, e.sequence, e.reason_code
+    INTO existing_device_id, existing_sequence, existing_reason_code
   FROM public.device_state_events AS e
   WHERE e.organization_id = p_organization_id
     AND e.action = 'device_revoked'
     AND e.idempotency_key = p_idempotency_key;
 
   IF FOUND THEN
-    IF existing_device_id <> p_device_id THEN
+    IF existing_device_id <> p_device_id OR existing_reason_code <> p_reason_code THEN
       RAISE EXCEPTION 'revocation idempotency key conflict' USING ERRCODE = 'P0001';
     END IF;
     event_sequence := existing_sequence;
