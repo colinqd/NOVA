@@ -189,6 +189,13 @@ func (r *CleanupRunner) RunOnce(ctx context.Context) (int, error) {
 // interval. It returns on database error so a process supervisor can restart
 // it; context cancellation is a normal shutdown.
 func (r *CleanupRunner) Run(ctx context.Context) error {
+	return r.RunWithObserver(ctx, nil)
+}
+
+// RunWithObserver behaves like Run and reports each run's deleted-row count
+// and error to observe. The callback executes synchronously on the cleanup
+// goroutine and should not block.
+func (r *CleanupRunner) RunWithObserver(ctx context.Context, observe func(deleted int, err error)) error {
 	if r == nil || r.pool == nil {
 		return ErrInvalidConfig
 	}
@@ -198,7 +205,11 @@ func (r *CleanupRunner) Run(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return nil
 		}
-		if _, err := r.RunOnce(ctx); err != nil {
+		deleted, err := r.RunOnce(ctx)
+		if observe != nil {
+			observe(deleted, err)
+		}
+		if err != nil {
 			if ctx.Err() != nil {
 				return nil
 			}
