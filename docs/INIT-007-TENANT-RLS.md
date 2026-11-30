@@ -4,7 +4,7 @@ Status: database-role isolation and transaction-local tenant-context wiring impl
 
 ## Runtime role groups
 
-Migration 0006 creates four NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT, NOBYPASSRLS runtime group roles. Migration 0008 adds a fifth NOLOGIN function-owner guard, `nova_device_lifecycle_guard`, which is not a service login and must have no role members:
+Migration 0006 creates four NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT, NOBYPASSRLS runtime group roles. Migration 0008 adds the NOLOGIN function-owner guard `nova_device_lifecycle_guard`; migration 0009 adds `nova_node_sync` and the NOLOGIN function-owner `nova_node_sync_guard`. Neither guard role is a service login or may have role members:
 
 | Role | Purpose | Boundary |
 |---|---|---|
@@ -13,6 +13,8 @@ Migration 0006 creates four NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOIN
 | nova_ca_worker | Certificate worker | Cross-tenant outbox and issuance tables only |
 | nova_rate_limiter | Distributed limiter | Caller-scoped rate-limit buckets only |
 | nova_device_lifecycle_guard | SECURITY DEFINER function owner | Tenant-bound device revocation only; never a login or member of a runtime login |
+| nova_node_sync | Node synchronization | Read assigned node/organization event stream; cursor updates through guarded functions only |
+| nova_node_sync_guard | SECURITY DEFINER function owner | Locks, offers and acknowledges only the node's assigned cursor; never a login or member of a runtime login |
 | nova_authn_guard | Definer guard | NOLOGIN function owner; row-locking authorization checks only |
 
 Production deployment must provision separate LOGIN principals, store credentials outside source control, and grant each principal membership in exactly one group. Do not make a runtime principal the owner of application tables. Do not grant SUPERUSER, BYPASSRLS, CREATEROLE, CREATEDB or broad role memberships.
@@ -39,6 +41,7 @@ RLS is enabled and forced for users, organizations, memberships, OIDC identities
 - Rate limiter: only the exact organization/user bucket selected by transaction-local context.
 - Outbox enqueue: API may insert jobs only when the referenced challenge belongs to the active tenant; API cannot read or claim jobs.
 - Device revocation: API receives EXECUTE on `nova_revoke_device` only. The function owner can update device/key/certificate revocation fields, consume outstanding challenges, cancel issuance jobs and append the idempotent `device_revoked` event. The API role cannot directly update credential lifecycle rows or forge `device_revoked` events.
+- Node synchronization: `nova_node_sync` can read only its active node identity, provisioned node/organization cursor, event stream and sequence head. It has no cursor UPDATE privilege; `nova_node_sync_guard` exposes guarded lock/offer/ack functions and verifies contiguous sequence ranges.
 
 Unclassified/global tables have no grants to these runtime roles.
 
@@ -61,4 +64,4 @@ Unclassified/global tables have no grants to these runtime roles.
 - Add production role provisioning/rotation runbook and verify role memberships in deployment.
 - Review every table/query grant and add RLS tests for new tenant tables in migrations.
 - Add an operational alert for missing tenant GUCs and unexpected migration-owner connections.
-- Node revocation-sync role, authenticated node identity, contiguous event acknowledgements and stale-state enforcement are not implemented yet.
+- Authenticated node mTLS identity, node certificate lifecycle, HTTP transport and edge-side fail-closed/session-drain enforcement are not implemented yet. The database-backed node event pull/ack core is in progress.
