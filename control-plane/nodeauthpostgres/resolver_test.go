@@ -38,7 +38,7 @@ func TestResolverReturnsTenantFromRegistry(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if got.OrganizationID != "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" || got.State != nodeauth.NodeStateActive { t.Fatalf("unexpected record: %+v",got) }
 	if !db.called || len(db.args)!=3 { t.Fatalf("query args: %+v",db.args) }
-	if !strings.Contains(db.query,"c.sha256_fingerprint") || !strings.Contains(db.query,"c.overlap_until > CURRENT_TIMESTAMP") || !strings.Contains(db.query,"n.state = 'active'") { t.Fatal("query omits authorization predicates") }
+	if !strings.Contains(db.query,"c.sha256_fingerprint") || !strings.Contains(db.query,"c.overlap_until > CURRENT_TIMESTAMP") || !strings.Contains(db.query,"n.state = 'active'") || !strings.Contains(db.query,"i.status IN ('active', 'retiring')") { t.Fatal("query omits authorization predicates") }
 }
 func TestResolverFailsClosedForUnknownOrRevokedCertificate(t *testing.T) {
 	resolver, _ := New(&fakeDB{row:fakeRow{err:sql.ErrNoRows}})
