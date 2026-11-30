@@ -65,7 +65,13 @@ jobs:
         run: go mod tidy
       - name: Verify formatting
         working-directory: control-plane/device-enrollment
-        run: test -z "$(gofmt -l .)"
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            printf "Files requiring gofmt:\\n%s\\n" "$files"
+            gofmt -d $files
+            exit 1
+          fi
       - name: Run restricted-role integration suite
         working-directory: control-plane/device-enrollment
         env:
