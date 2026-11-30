@@ -87,6 +87,7 @@ func TestRequireMatchingNodeID(t *testing.T) {
 	_, err := UnaryServerInterceptor(resolver)(ctx,nil,nil,func(ctx context.Context,_ any)(any,error){
 		if err:=RequireMatchingNodeID(ctx,record.NodeID); err!=nil { t.Fatal(err) }
 		if err:=RequireMatchingNodeID(ctx,"forged-node"); status.Code(err)!=codes.PermissionDenied { t.Fatalf("forged ID got %v",err) }
+		if err:=RequireMatchingNodeID(ctx,""); status.Code(err)!=codes.PermissionDenied { t.Fatalf("empty ID got %v",err) }
 		return nil,nil
 	})
 	if err != nil { t.Fatal(err) }
