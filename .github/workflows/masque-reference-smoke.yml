@@ -1,0 +1,171 @@
+name: MASQUE reference, packet integration and interoperability tests
+
+on:
+  pull_request:
+    paths:
+      - 'spikes/masque-reference/**'
+      - 'spikes/connect-ip-reference/**'
+      - 'scripts/interop/**'
+      - '.github/workflows/masque-reference-smoke.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'spikes/masque-reference/**'
+      - 'spikes/connect-ip-reference/**'
+      - 'scripts/interop/**'
+      - '.github/workflows/masque-reference-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: masque-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout NOVA
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.26.0'
+          cache: false
+
+      # CONNECT-UDP is tested against the exact quic-go version declared by
+      # masque-go v0.6.0. Do not share this module with connect-ip-reference.
+      - name: Verify CONNECT-UDP module manifest
+        working-directory: spikes/masque-reference
+        run: go mod tidy -diff
+      - name: Verify CONNECT-UDP dependencies
+        working-directory: spikes/masque-reference
+        run: go mod download && go mod verify
+      - name: Run CONNECT-UDP integration tests
+        working-directory: spikes/masque-reference
+        run: go test -count=1 ./...
+      - name: Run CONNECT-UDP race detector
+        working-directory: spikes/masque-reference
+        run: go test -race -count=1 ./...
+      - name: Run repeatable CONNECT-UDP loopback benchmarks
+        working-directory: spikes/masque-reference
+        run: |
+          mkdir -p ../../benchmark-results
+          go run ./cmd/benchmark -iterations 250 -repetitions 5 \
+            -payload-sizes 64,512,1200 -concurrency 1,4 \
+            -output ../../benchmark-results/connect-udp-loopback.json
+
+      # CONNECT-IP has a distinct upstream dependency baseline (quic-go v0.66).
+      - name: Verify CONNECT-IP module manifest
+        working-directory: spikes/connect-ip-reference
+        run: go mod tidy -diff
+      - name: Verify CONNECT-IP dependencies
+        working-directory: spikes/connect-ip-reference
+        run: go mod download && go mod verify
+      - name: Run CONNECT-IP packet integration tests
+        working-directory: spikes/connect-ip-reference
+        run: go test -count=1 ./...
+      - name: Run CONNECT-IP race detector
+        working-directory: spikes/connect-ip-reference
+        run: go test -race -count=1 ./...
+
+      # Privileged Linux-only kernel/TUN test. All network namespaces are
+      # temporary and test cleanup removes their TUN interfaces/routes.
+      - name: Enable Linux TUN device
+        run: |
+          sudo modprobe tun || true
+          sudo test -c /dev/net/tun
+      - name: Run privileged Linux TUN forwarding integration
+        working-directory: spikes/connect-ip-reference
+        run: |
+          sudo env PATH="$PATH" GOTOOLCHAIN=local GOPATH="$(go env GOPATH)" GOMODCACHE="$(go env GOMODCACHE)" \
+            go test -tags=nova_tun_integration -run '^TestConnectIPLinuxTUNUDPForwarding$' -count=1 ./...
+
+      # Independent peer: Rust Quinn + Hyperium h3 client against NOVA's
+      # current connect-ip-go v0.8.0 / quic-go v0.66.0 proxy. The external
+      # repository is pinned to an immutable commit and only its test launcher
+      # is adapted to start our proxy, not its protocol implementation.
+      - name: Checkout independent Rust CONNECT-IP implementation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: howyay/connect-ip-rs
+          ref: 2f2ffbb019fd13ac9141eac6f5f0d547c7c62d09
+          path: .tmp/connect-ip-rs
+      - name: Set up stable Rust
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc
+        with:
+          toolchain: stable
+      - name: Adapt the independent test launcher to NOVA's current Go proxy
+        env:
+          CONNECT_IP_RS_DIR: ${{ github.workspace }}/.tmp/connect-ip-rs
+        run: python3 scripts/interop/patch-connect-ip-rs.py
+      - name: Run independent Rust-to-Go CONNECT-IP interoperability test
+        working-directory: .tmp/connect-ip-rs
+        env:
+          NOVA_INTEROP_GO_DIR: ${{ github.workspace }}/spikes/connect-ip-reference
+        run: cargo test --features interop --test go_proxy -- --nocapture
+
+      # Independent RFC 9298 peer: Cloudflare quiche in a separate Rust
+      # implementation. The peer's own server is not used; its E2E client
+      # connects directly to NOVA's current masque-go v0.6.0 proxy.
+      - name: Checkout independent Rust MASQUE implementation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Kotodian/masque-rs
+          ref: a2ea5d62c9996f3b4bb2abae1b7758fb30fade2a
+          path: .tmp/masque-rs
+      - name: Adapt pinned Rust E2E client to CONNECT-UDP interoperability
+        env:
+          MASQUE_RS_DIR: ${{ github.workspace }}/.tmp/masque-rs
+        run: python3 scripts/interop/patch-masque-rs-udp.py
+      - name: Run independent Rust quiche to Go quic-go CONNECT-UDP interoperability test
+        working-directory: .tmp/masque-rs
+        env:
+          NOVA_MASQUE_GO_DIR: ${{ github.workspace }}/spikes/masque-reference
+        run: |
+          set -euo pipefail
+          bash scripts/gen-certs.sh certs
+          log_file="$RUNNER_TEMP/nova-masque-go-proxy.log"
+          go_module="$NOVA_MASQUE_GO_DIR"
+          cert_file="$GITHUB_WORKSPACE/.tmp/masque-rs/certs/server.crt"
+          key_file="$GITHUB_WORKSPACE/.tmp/masque-rs/certs/server.key"
+
+          pushd "$go_module" >/dev/null
+          go run ./cmd/interop-proxy 127.0.0.1:0 "$cert_file" "$key_file" >"$log_file" 2>&1 &
+          proxy_pid=$!
+          popd >/dev/null
+          trap 'kill "$proxy_pid" 2>/dev/null || true; wait "$proxy_pid" 2>/dev/null || true' EXIT
+
+          for attempt in $(seq 1 60); do
+            if grep -q '^LISTENING ' "$log_file" && grep -q '^ECHO_TARGET ' "$log_file"; then
+              break
+            fi
+            if ! kill -0 "$proxy_pid" 2>/dev/null; then
+              cat "$log_file"
+              exit 1
+            fi
+            sleep 0.5
+          done
+
+          cat "$log_file"
+          proxy_addr="$(awk '$1 == "LISTENING" { print $2; exit }' "$log_file")"
+          echo_target="$(awk '$1 == "ECHO_TARGET" { print $2; exit }' "$log_file")"
+          test -n "$proxy_addr"
+          test -n "$echo_target"
+
+          MASQUE_SERVER_ADDR="$proxy_addr" \
+          ECHO_SERVER_ADDR="$echo_target" \
+          RUST_LOG=masque_e2e=debug \
+            cargo run --locked --release -p masque-e2e
+
+      - name: Upload INIT-003 benchmark results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: init-003-connect-udp-loopback-benchmark
+          path: benchmark-results/connect-udp-loopback.json
+          if-no-files-found: warn
+          retention-days: 30
