@@ -63,13 +63,17 @@ BEGIN
   END IF;
   IF NOT public.nova_assert_active_principal(
     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-    'aaaaaaaa-0000-4000-8000-000000000001'
+    'aaaaaaaa-0000-4000-8000-000000000001',
+    nullif(current_setting('nova.organization_id', true), '')::uuid,
+    nullif(current_setting('nova.user_id', true), '')::uuid
   ) THEN
     RAISE EXCEPTION 'API active-principal guard rejected matching tenant context';
   END IF;
   IF public.nova_assert_active_principal(
     'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
-    'bbbbbbbb-0000-4000-8000-000000000002'
+    'bbbbbbbb-0000-4000-8000-000000000002',
+    nullif(current_setting('nova.organization_id', true), '')::uuid,
+    nullif(current_setting('nova.user_id', true), '')::uuid
   ) THEN
     RAISE EXCEPTION 'API active-principal guard accepted mismatched tenant context';
   END IF;
