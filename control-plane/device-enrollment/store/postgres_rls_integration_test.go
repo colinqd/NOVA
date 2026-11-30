@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/colinqd/NOVA/control-plane/device-enrollment/service"
 )
 
 func TestPostgresStoreUsesTenantRLSContext(t *testing.T) {
