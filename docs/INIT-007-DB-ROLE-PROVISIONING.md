@@ -5,7 +5,7 @@ This is a deployment runbook template, not an executable production credential f
 ## Preconditions
 
 - Apply migrations 0001-0009 with a dedicated migration identity that has the required CREATEROLE capability.
-- Confirm all runtime group roles exist and have NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT and NOBYPASSRLS. The nova_device_lifecycle_guard is a SECURITY DEFINER function owner, not a runtime login group.
+- Confirm all runtime group roles exist and have NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT and NOBYPASSRLS. The nova_device_lifecycle_guard and nova_node_sync_guard are SECURITY DEFINER function owners, not runtime login groups.
 - Never run application services using the migration owner or PostgreSQL superuser.
 - Keep LOGIN credentials in the deployment secret manager. Do not commit passwords, DSNs or secret values.
 
@@ -52,19 +52,21 @@ WHERE granted.rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate
 ORDER BY login_role, runtime_group;
 ```
 
-Expected: each login maps to exactly one runtime group; every login has all privileged attributes false; inherited runtime privileges are true. Separately verify the lifecycle guard is NOLOGIN/NOSUPERUSER/NOBYPASSRLS and has no LOGIN member:
+Expected: each login maps to exactly one runtime group; every login has all privileged attributes false; inherited runtime privileges are true. Separately verify both function-owner guards are NOLOGIN/NOSUPERUSER/NOBYPASSRLS and have no LOGIN members:
 
 ```sql
 SELECT rolname, rolcanlogin, rolsuper, rolbypassrls
-FROM pg_roles WHERE rolname = 'nova_device_lifecycle_guard';
+FROM pg_roles
+WHERE rolname IN ('nova_device_lifecycle_guard', 'nova_node_sync_guard');
 
-SELECT count(*) AS lifecycle_guard_members
-FROM pg_auth_members m
-JOIN pg_roles r ON r.oid = m.roleid
-WHERE r.rolname = 'nova_device_lifecycle_guard';
+SELECT r.rolname AS guard_role, count(*) AS member_count
+FROM pg_roles r
+LEFT JOIN pg_auth_members m ON m.roleid = r.oid
+WHERE r.rolname IN ('nova_device_lifecycle_guard', 'nova_node_sync_guard')
+GROUP BY r.rolname;
 ```
 
-Both `rolcanlogin` and `rolsuper`/`rolbypassrls` must be false, and `lifecycle_guard_members` must be zero.
+Both guards must have `rolcanlogin`, `rolsuper` and `rolbypassrls` false, and each `member_count` must be zero.
 
 ## Connection pool separation
 
