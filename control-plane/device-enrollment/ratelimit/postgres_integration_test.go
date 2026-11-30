@@ -136,14 +136,25 @@ VALUES
 		t.Fatalf("maintenance role can see %d live buckets, want 0", liveVisible)
 	}
 
+	runner, err := NewCleanupRunner(maintenancePool, CleanupConfig{
+		BatchSize: 1, MaxBatchesPerRun: 1, Interval: time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i, want := range []int{1, 1, 0} {
-		deleted, err := CleanupExpired(ctx, maintenancePool, 1)
+		deleted, err := runner.RunOnce(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if deleted != want {
-			t.Fatalf("cleanup batch %d deleted=%d, want %d", i+1, deleted, want)
+			t.Fatalf("cleanup run %d deleted=%d, want %d", i+1, deleted, want)
 		}
+	}
+	cancelledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := runner.Run(cancelledCtx); err != nil {
+		t.Fatalf("cleanup runner did not stop cleanly on cancellation: %v", err)
 	}
 	var expiredRemaining, liveRemaining int
 	if err := ownerPool.QueryRow(ctx, "SELECT count(*) FROM api_rate_limit_buckets WHERE operation IN ($1, $2)", "cleanup_expired_1_"+suffix, "cleanup_expired_2_"+suffix).Scan(&expiredRemaining); err != nil {
