@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"time"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/colinqd/NOVA/control-plane/device-enrollment/nodesync"
@@ -75,7 +76,8 @@ func (s *PostgresNodeSyncStore) FetchEvents(ctx context.Context, principal nodes
 	err = tx.QueryRow(ctx, `
 SELECT c.last_sequence, c.offered_sequence, c.last_applied_at,
        COALESCE(ec.last_sequence, 0),
-       (c.last_applied_at IS NOT NULL
+       (c.last_sequence = COALESCE(ec.last_sequence, 0)
+         AND c.last_applied_at IS NOT NULL
          AND c.last_applied_at >= clock_timestamp() - interval '5 minutes')
 FROM public.nodes AS n
 JOIN public.organizations AS o ON o.id = $2
@@ -261,7 +263,7 @@ RETURNING last_sequence, offered_sequence, last_applied_at
 	}
 	updated.CurrentSequence = currentSequence
 	updated.LastAppliedAt = nullableTime(lastApplied)
-	updated.Stale = false
+	updated.Stale = throughSequence < currentSequence
 	if err := tx.Commit(ctx); err != nil {
 		return nodesync.Cursor{}, fmt.Errorf("commit node event acknowledgement: %w", err)
 	}
