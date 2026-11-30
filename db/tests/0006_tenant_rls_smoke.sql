@@ -41,6 +41,18 @@ BEGIN
   IF EXISTS (SELECT 1 FROM devices WHERE id = 'bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb') THEN
     RAISE EXCEPTION 'RLS leak: tenant A saw tenant B device';
   END IF;
+  IF NOT public.nova_assert_active_principal(
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    'aaaaaaaa-0000-4000-8000-000000000001'
+  ) THEN
+    RAISE EXCEPTION 'API active-principal guard rejected matching tenant context';
+  END IF;
+  IF public.nova_assert_active_principal(
+    'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    'bbbbbbbb-0000-4000-8000-000000000002'
+  ) THEN
+    RAISE EXCEPTION 'API active-principal guard accepted mismatched tenant context';
+  END IF;
   BEGIN
     INSERT INTO devices (id, user_id, organization_id, platform, public_key, status)
     VALUES ('aaaaaaaa-2222-4222-8222-aaaaaaaaaaaa',
@@ -55,18 +67,29 @@ $$;
 COMMIT;
 RESET ROLE;
 
--- AuthN is read-only and can resolve an active subject before tenant context.
+-- AuthN can resolve a verified subject through a narrowly scoped function,
+-- but cannot read identity, user or membership tables directly.
 SET ROLE nova_authn;
-DO $$
+DO $
+DECLARE
+  resolved_user UUID;
 BEGIN
-  IF (SELECT count(*) FROM user_identities WHERE subject IN ('rls-a', 'rls-b')) <> 2 THEN
-    RAISE EXCEPTION 'AuthN role cannot resolve active identities';
+  SELECT user_id INTO resolved_user
+  FROM public.nova_resolve_oidc_principal(
+    'https://issuer.example.test/', 'rls-a',
+    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+  );
+  IF resolved_user IS DISTINCT FROM 'aaaaaaaa-0000-4000-8000-000000000001'::uuid THEN
+    RAISE EXCEPTION 'AuthN security-definer resolver returned the wrong user';
   END IF;
-  IF (SELECT count(*) FROM memberships WHERE status = 'active') < 2 THEN
-    RAISE EXCEPTION 'AuthN role cannot resolve active memberships';
-  END IF;
+  BEGIN
+    PERFORM 1 FROM user_identities;
+    RAISE EXCEPTION 'AuthN unexpectedly has direct identity-table access';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
 END
-$$;
+$;
 RESET ROLE;
 
 -- The rate limiter can access only the current organization/user bucket.
@@ -118,7 +141,7 @@ DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_roles
-    WHERE rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter')
+    WHERE rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter', 'nova_authn_guard')
       AND (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole)
   ) THEN
     RAISE EXCEPTION 'runtime role has a privileged PostgreSQL attribute';
