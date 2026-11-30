@@ -145,7 +145,6 @@ SELECT count(*) FROM deleted
 	return deleted, nil
 }
 
-
 type CleanupConfig struct {
 	BatchSize        int
 	MaxBatchesPerRun int
