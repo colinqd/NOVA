@@ -10,8 +10,8 @@ import (
 
 type fakeStore struct {
 	result Result
-	err error
-	calls int
+	err    error
+	calls  int
 }
 
 func (f *fakeStore) RevokeDevice(_ context.Context, _ service.Principal, _ service.ID, _, _, _ string) (Result, error) {
@@ -27,7 +27,7 @@ func TestRevokeDeviceValidatesRequestAndDelegates(t *testing.T) {
 	}
 	principal := service.Principal{
 		OrganizationID: "11111111-1111-4111-8111-111111111111",
-		UserID: "22222222-2222-4222-8222-222222222222",
+		UserID:         "22222222-2222-4222-8222-222222222222",
 	}
 	result, err := svc.RevokeDevice(context.Background(), principal,
 		"33333333-3333-4333-8333-333333333333",
