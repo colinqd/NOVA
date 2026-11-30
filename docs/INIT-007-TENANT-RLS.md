@@ -33,7 +33,7 @@ The settings are trusted application context, not an authentication mechanism. T
 RLS is enabled and forced for users, organizations, memberships, OIDC identities, devices, keys, enrollment challenges, issuance jobs, certificates, event counters/events, revocation cursors, policies, usage, audit, subscriptions and rate-limit buckets.
 
 - API: organization-scoped data, with user self-read on users.
-- AuthN: EXECUTE-only access to a SECURITY DEFINER resolver; the NOLOGIN guard owner performs active identity/membership checks with row locks. AuthN cannot directly read identity/user/membership tables.
+- AuthN: EXECUTE-only access to a SECURITY DEFINER resolver; the NOLOGIN guard owner performs active identity/membership checks without granting table access to runtime services. AuthN cannot directly read identity/user/membership tables.
 - CA Worker: intentional cross-tenant queue/issuance access, using a separate credential.
 - Rate limiter: only the exact organization/user bucket selected by transaction-local context.
 - Outbox enqueue: API may insert jobs only when the referenced challenge belongs to the active tenant; API cannot read or claim jobs.
