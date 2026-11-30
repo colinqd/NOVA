@@ -183,6 +183,28 @@ VALUES ($1, $2, 'admin', 'active')
 	if _, err := apiPool.Exec(ctx, "UPDATE devices SET status = 'revoked'"); err == nil {
 		t.Fatal("nova_api unexpectedly has direct UPDATE privilege on devices")
 	}
+	forgeTx, err := apiPool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := forgeTx.Exec(ctx, `
+SELECT set_config('nova.organization_id', $1, true),
+       set_config('nova.user_id', $2, true)
+`, principal.OrganizationID, principal.UserID); err != nil {
+		_ = forgeTx.Rollback(ctx)
+		t.Fatal(err)
+	}
+	_, forgeErr := forgeTx.Exec(ctx, `
+INSERT INTO device_state_events (
+  organization_id, device_id, sequence, actor_user_id, action,
+  reason_code, request_id, idempotency_key
+)
+VALUES ($1, $2, 999999, $3, 'device_revoked', 'admin_action', 'forged-request', 'forged-key')
+`, principal.OrganizationID, deviceID, principal.UserID)
+	_ = forgeTx.Rollback(ctx)
+	if forgeErr == nil {
+		t.Fatal("nova_api unexpectedly forged a device_revoked event outside the lifecycle guard")
+	}
 }
 
 func createRevocableDevice(t *testing.T, ctx context.Context, pool *pgxpool.Pool, principal service.Principal, suffix string, includePendingJob bool) string {
