@@ -52,7 +52,7 @@ func TestNewCleanupRunnerValidatesConfiguration(t *testing.T) {
 		{BatchSize: 0, MaxBatchesPerRun: 1, Interval: time.Minute},
 		{BatchSize: maxCleanupBatchSize + 1, MaxBatchesPerRun: 1, Interval: time.Minute},
 		{BatchSize: 1, MaxBatchesPerRun: 0, Interval: time.Minute},
-		{BatchSize: 1, MaxBatchesPerRun: 1001, Interval: time.Minute},
+		{BatchSize: 1, MaxBatchesPerRun: 101, Interval: time.Minute},
 		{BatchSize: 1, MaxBatchesPerRun: 1, Interval: time.Millisecond},
 		{BatchSize: 1, MaxBatchesPerRun: 1, Interval: 25 * time.Hour},
 	}
