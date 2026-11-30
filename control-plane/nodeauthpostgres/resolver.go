@@ -16,6 +16,7 @@ SELECT n.node_id::text, n.organization_id::text, n.state,
        c.serial_number, c.sha256_fingerprint
 FROM nova_control.nodes AS n
 JOIN nova_control.node_certificates AS c ON c.node_id = n.node_id
+JOIN nova_control.node_certificate_issuers AS i ON i.issuer_id = c.issuer_id
 WHERE n.node_id = $1::uuid
   AND lower(c.serial_number) = lower($2)
   AND lower(c.sha256_fingerprint) = lower($3)
@@ -23,6 +24,9 @@ WHERE n.node_id = $1::uuid
   AND c.status IN ('active', 'retiring')
   AND c.not_before <= CURRENT_TIMESTAMP
   AND c.not_after > CURRENT_TIMESTAMP
+  AND i.status IN ('active', 'retiring')
+  AND i.not_before <= CURRENT_TIMESTAMP
+  AND i.not_after > CURRENT_TIMESTAMP
   AND (c.status <> 'retiring' OR c.overlap_until > CURRENT_TIMESTAMP)
 LIMIT 1
 `
