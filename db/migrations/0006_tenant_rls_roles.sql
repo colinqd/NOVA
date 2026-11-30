@@ -40,7 +40,7 @@ GRANT USAGE ON SCHEMA public TO nova_api, nova_authn, nova_ca_worker, nova_rate_
 
 -- AuthN resolves verified (issuer, subject) to an active NOVA user and
 -- membership before an API transaction has established tenant context.
-GRANT SELECT, UPDATE (created_at) ON user_identities, users, memberships, organizations TO nova_authn_guard;
+GRANT SELECT, UPDATE ON user_identities, users, memberships, organizations TO nova_authn_guard;
 GRANT SELECT, INSERT ON devices, device_keys TO nova_api;
 GRANT SELECT, INSERT, UPDATE ON device_enrollment_challenges TO nova_api;
 GRANT INSERT ON device_state_events TO nova_api;
