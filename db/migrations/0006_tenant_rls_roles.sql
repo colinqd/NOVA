@@ -187,13 +187,15 @@ CREATE OR REPLACE FUNCTION public.nova_resolve_oidc_principal(
   p_issuer TEXT, p_subject TEXT, p_organization_id UUID
 )
 RETURNS TABLE(user_id UUID, organization_id UUID)
-LANGUAGE sql
+LANGUAGE plpgsql
 VOLATILE
 SECURITY DEFINER
 SET search_path = pg_catalog, public
 SET row_security = on
 AS $function$
+BEGIN
   SELECT ui.user_id, m.organization_id
+  INTO user_id, organization_id
   FROM public.user_identities AS ui
   JOIN public.users AS u ON u.id = ui.user_id
   JOIN public.memberships AS m ON m.user_id = u.id
@@ -205,7 +207,12 @@ AS $function$
     AND m.organization_id = p_organization_id
     AND m.status = 'active'
     AND o.status = 'active'
-  FOR SHARE OF ui, u, m, o
+  FOR SHARE OF ui, u, m, o;
+  IF FOUND THEN
+    RETURN NEXT;
+  END IF;
+  RETURN;
+END
 $function$;
 
 ALTER FUNCTION public.nova_resolve_oidc_principal(TEXT, TEXT, UUID) OWNER TO nova_authn_guard;
@@ -228,17 +235,21 @@ BEGIN
     RETURN FALSE;
   END IF;
 
-  PERFORM 1
-  FROM public.organizations AS o
-  JOIN public.memberships AS m ON m.organization_id = o.id
-  JOIN public.users AS u ON u.id = m.user_id
-  WHERE o.id = p_organization_id
-    AND m.user_id = p_user_id
-    AND o.status = 'active'
-    AND m.status = 'active'
-    AND u.status = 'active'
-  FOR SHARE OF o, m, u;
-  RETURN FOUND;
+  DECLARE
+    matched_user_id UUID;
+  BEGIN
+    SELECT u.id INTO matched_user_id
+    FROM public.organizations AS o
+    JOIN public.memberships AS m ON m.organization_id = o.id
+    JOIN public.users AS u ON u.id = m.user_id
+    WHERE o.id = p_organization_id
+      AND m.user_id = p_user_id
+      AND o.status = 'active'
+      AND m.status = 'active'
+      AND u.status = 'active'
+    FOR SHARE OF o, m, u;
+    RETURN matched_user_id IS NOT NULL;
+  END;
 END
 $function$;
 
