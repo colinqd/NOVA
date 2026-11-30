@@ -275,7 +275,7 @@ WHERE request_id = $1 AND action = 'certificate_issued'
 		t.Fatalf("first lease claim: found=%v err=%v", found, err)
 	}
 	time.Sleep(5 * time.Millisecond)
-	reclaimed, found, err := persistence.ClaimNext(ctx, "recovery-worker", time.Minute)
+	reclaimed, found, err := workerPersistence.ClaimNext(ctx, "recovery-worker", time.Minute)
 	if err != nil || !found || reclaimed.ID != firstClaim.ID || reclaimed.Attempts != firstClaim.Attempts+1 {
 		t.Fatalf("expired lease reclaim: found=%v attempts=%d err=%v", found, reclaimed.Attempts, err)
 	}
@@ -283,7 +283,7 @@ WHERE request_id = $1 AND action = 'certificate_issued'
 		t.Fatal(err)
 	}
 	time.Sleep(5 * time.Millisecond)
-	retried, found, err := persistence.ClaimNext(ctx, "terminal-worker", time.Minute)
+	retried, found, err := workerPersistence.ClaimNext(ctx, "terminal-worker", time.Minute)
 	if err != nil || !found || retried.ID != firstClaim.ID || retried.Attempts != reclaimed.Attempts+1 {
 		t.Fatalf("retryable job claim: found=%v attempts=%d err=%v", found, retried.Attempts, err)
 	}
