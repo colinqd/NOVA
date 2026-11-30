@@ -10,6 +10,7 @@ This package is the gRPC authentication boundary for infrastructure nodes.
 - Organization ID is returned by the resolver, never accepted from gRPC metadata or request fields.
 - Handlers use PrincipalFromContext. Legacy protobuf node_id fields must be checked with RequireMatchingNodeID.
 - Stream interceptors bind the same principal to the stream context for the full RPC.
+- `StreamServerInterceptorWithSessions` registers the authenticated stream, rechecks authorization after registration to close the revoke/register race, and unregisters on handler exit.
 - For active-session revocation, register `StreamServerInterceptorWithSessions(resolver, registry)` on every node-facing gRPC server. It registers only the authenticated Node ID and certificate serial, passes the registry's cancellable context to the handler, and unregisters on handler exit. Registration failures reject the RPC with `Unavailable`.
 
 ## Integration requirements
