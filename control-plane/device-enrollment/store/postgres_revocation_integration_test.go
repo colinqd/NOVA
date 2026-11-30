@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
@@ -152,8 +153,8 @@ func createRevocableDevice(t *testing.T, ctx context.Context, pool *pgxpool.Pool
 	t.Helper()
 	var deviceID, keyID, challengeID string
 	spki := []byte{0x30, 0x01, 0x00}
-	spkiHash := make([]byte, 32)
-	spkiHash[0] = byte(len(suffix) + 1)
+	spkiDigest := sha256.Sum256([]byte(suffix))
+	spkiHash := spkiDigest[:]
 	nonce := make([]byte, 32)
 	nonce[0] = 1
 	csrHash := make([]byte, 32)
@@ -220,7 +221,6 @@ SELECT d.status, k.status, cert.status, j.status, c.consumed_at IS NOT NULL
 FROM devices d
 JOIN device_keys k ON k.device_id = d.id AND k.organization_id = d.organization_id
 JOIN device_certificates cert ON cert.device_id = d.id AND cert.organization_id = d.organization_id
-JOIN device_certificates cert_unused ON cert_unused.id = cert.id
 JOIN device_certificate_issuance_jobs j ON j.challenge_id = cert.challenge_id
 JOIN device_enrollment_challenges c ON c.challenge_id = j.challenge_id
 WHERE d.id = $1 AND d.organization_id = $2
