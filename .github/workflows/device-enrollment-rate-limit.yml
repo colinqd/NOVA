@@ -56,7 +56,8 @@ jobs:
             --file db/migrations/0002_device_enrollment.sql \
             --file db/migrations/0003_device_certificate_issuance_worker.sql \
             --file db/migrations/0004_user_identities.sql \
-            --file db/migrations/0005_api_rate_limit_buckets.sql
+            --file db/migrations/0005_api_rate_limit_buckets.sql \
+            --file db/migrations/0006_tenant_rls_roles.sql
       - name: Resolve Go modules
         working-directory: control-plane/device-enrollment
         run: go mod tidy
@@ -70,6 +71,7 @@ jobs:
           NOVA_TEST_CA_WORKER: "1"
           NOVA_TEST_OIDC_RESOLVER: "1"
           NOVA_TEST_RATE_LIMITER: "1"
+          NOVA_TEST_RLS: "1"
         run: go test -race -count=1 ./...
       - name: Vet
         working-directory: control-plane/device-enrollment
