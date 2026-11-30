@@ -158,7 +158,7 @@ type CleanupRunner struct {
 
 func NewCleanupRunner(pool *pgxpool.Pool, config CleanupConfig) (*CleanupRunner, error) {
 	if pool == nil || config.BatchSize < 1 || config.BatchSize > maxCleanupBatchSize ||
-		config.MaxBatchesPerRun < 1 || config.MaxBatchesPerRun > 1000 ||
+		config.MaxBatchesPerRun < 1 || config.MaxBatchesPerRun > 100 ||
 		config.Interval < time.Second || config.Interval > 24*time.Hour {
 		return nil, ErrInvalidConfig
 	}
