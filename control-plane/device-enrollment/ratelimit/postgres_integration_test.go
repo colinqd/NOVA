@@ -154,7 +154,12 @@ VALUES
 	cancelledCtx, cancel := context.WithCancel(ctx)
 	cancel()
 	if err := runner.Run(cancelledCtx); err != nil {
-		t.Fatalf("cleanup runner did not stop cleanly on cancellation: %v", err)
+		t.Fatalf("cleanup runner did not stop cleanly on pre-cancelled context: %v", err)
+	}
+	runCtx, stopRun := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer stopRun()
+	if err := runner.Run(runCtx); err != nil {
+		t.Fatalf("cleanup runner did not stop cleanly during interval wait: %v", err)
 	}
 	var expiredRemaining, liveRemaining int
 	if err := ownerPool.QueryRow(ctx, "SELECT count(*) FROM api_rate_limit_buckets WHERE operation IN ($1, $2)", "cleanup_expired_1_"+suffix, "cleanup_expired_2_"+suffix).Scan(&expiredRemaining); err != nil {
