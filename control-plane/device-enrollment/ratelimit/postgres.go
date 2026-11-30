@@ -200,6 +200,9 @@ func (r *CleanupRunner) Run(ctx context.Context) error {
 			return nil
 		}
 		if _, err := r.RunOnce(ctx); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
 			return err
 		}
 		select {
