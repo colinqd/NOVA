@@ -107,10 +107,10 @@ WHERE organization_id = $1 AND user_id = $2 AND operation = 'device_enrollment_c
 INSERT INTO api_rate_limit_buckets
   (organization_id, user_id, operation, window_start, request_count, expires_at)
 VALUES
-  ($1, $2, 'cleanup_expired_1', clock_timestamp() - interval '3 hours', 1, clock_timestamp() - interval '2 hours'),
-  ($1, $2, 'cleanup_expired_2', clock_timestamp() - interval '3 hours', 1, clock_timestamp() - interval '2 hours'),
-  ($1, $2, 'cleanup_live', clock_timestamp(), 1, clock_timestamp() + interval '1 hour')
-`, organizationID, userID); err != nil {
+  ($1, $2, $3, clock_timestamp() - interval '3 hours', 1, clock_timestamp() - interval '2 hours'),
+  ($1, $2, $4, clock_timestamp() - interval '3 hours', 1, clock_timestamp() - interval '2 hours'),
+  ($1, $2, $5, clock_timestamp(), 1, clock_timestamp() + interval '1 hour')
+`, organizationID, userID, "cleanup_expired_1_"+suffix, "cleanup_expired_2_"+suffix, "cleanup_live_"+suffix); err != nil {
 		t.Fatal(err)
 	}
 
@@ -129,7 +129,7 @@ VALUES
 	defer maintenancePool.Close()
 
 	var liveVisible int
-	if err := maintenancePool.QueryRow(ctx, "SELECT count(*) FROM api_rate_limit_buckets WHERE operation = 'cleanup_live'").Scan(&liveVisible); err != nil {
+	if err := maintenancePool.QueryRow(ctx, "SELECT count(*) FROM api_rate_limit_buckets WHERE operation = $1", "cleanup_live_"+suffix).Scan(&liveVisible); err != nil {
 		t.Fatal(err)
 	}
 	if liveVisible != 0 {
@@ -146,10 +146,10 @@ VALUES
 		}
 	}
 	var expiredRemaining, liveRemaining int
-	if err := ownerPool.QueryRow(ctx, "SELECT count(*) FROM api_rate_limit_buckets WHERE operation LIKE 'cleanup_expired_%'").Scan(&expiredRemaining); err != nil {
+	if err := ownerPool.QueryRow(ctx, "SELECT count(*) FROM api_rate_limit_buckets WHERE operation IN ($1, $2)", "cleanup_expired_1_"+suffix, "cleanup_expired_2_"+suffix).Scan(&expiredRemaining); err != nil {
 		t.Fatal(err)
 	}
-	if err := ownerPool.QueryRow(ctx, "SELECT count(*) FROM api_rate_limit_buckets WHERE operation = 'cleanup_live'").Scan(&liveRemaining); err != nil {
+	if err := ownerPool.QueryRow(ctx, "SELECT count(*) FROM api_rate_limit_buckets WHERE operation = $1", "cleanup_live_"+suffix).Scan(&liveRemaining); err != nil {
 		t.Fatal(err)
 	}
 	if expiredRemaining != 0 || liveRemaining != 1 {
