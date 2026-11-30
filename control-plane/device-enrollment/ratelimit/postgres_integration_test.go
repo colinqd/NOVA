@@ -14,7 +14,7 @@ import (
 
 func TestPostgresRateLimiterSharesAtomicFixedWindowCounters(t *testing.T) {
 	if os.Getenv("NOVA_TEST_RATE_LIMITER") != "1" {
-		t.Skip("set NOVA_TEST_RATE_LIMITER=1 after applying migration 0005")
+		t.Skip("set NOVA_TEST_RATE_LIMITER=1 after applying migration 0007")
 	}
 	dsn := os.Getenv("NOVA_TEST_DATABASE_URL")
 	if dsn == "" {
@@ -100,5 +100,59 @@ WHERE organization_id = $1 AND user_id = $2 AND operation = 'device_enrollment_c
 	}
 	if count != 3 {
 		t.Fatalf("stored request count=%d, want capped max+1 count of 3", count)
+	}
+
+	// Seed two expired buckets and one live bucket using the database clock.
+	if _, err := ownerPool.Exec(ctx, `
+INSERT INTO api_rate_limit_buckets
+  (organization_id, user_id, operation, window_start, request_count, expires_at)
+VALUES
+  ($1, $2, 'cleanup_expired_1', clock_timestamp() - interval '3 hours', 1, clock_timestamp() - interval '2 hours'),
+  ($1, $2, 'cleanup_expired_2', clock_timestamp() - interval '3 hours', 1, clock_timestamp() - interval '2 hours'),
+  ($1, $2, 'cleanup_live', clock_timestamp(), 1, clock_timestamp() + interval '1 hour')
+`, organizationID, userID); err != nil {
+		t.Fatal(err)
+	}
+
+	maintenanceConfig, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	maintenanceConfig.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, "SET ROLE nova_rate_limit_maintenance")
+		return err
+	}
+	maintenancePool, err := pgxpool.NewWithConfig(ctx, maintenanceConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer maintenancePool.Close()
+
+	var liveVisible int
+	if err := maintenancePool.QueryRow(ctx, "SELECT count(*) FROM api_rate_limit_buckets WHERE operation = 'cleanup_live'").Scan(&liveVisible); err != nil {
+		t.Fatal(err)
+	}
+	if liveVisible != 0 {
+		t.Fatalf("maintenance role can see %d live buckets, want 0", liveVisible)
+	}
+
+	for i, want := range []int{1, 1, 0} {
+		deleted, err := CleanupExpired(ctx, maintenancePool, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if deleted != want {
+			t.Fatalf("cleanup batch %d deleted=%d, want %d", i+1, deleted, want)
+		}
+	}
+	var expiredRemaining, liveRemaining int
+	if err := ownerPool.QueryRow(ctx, "SELECT count(*) FROM api_rate_limit_buckets WHERE operation LIKE 'cleanup_expired_%'").Scan(&expiredRemaining); err != nil {
+		t.Fatal(err)
+	}
+	if err := ownerPool.QueryRow(ctx, "SELECT count(*) FROM api_rate_limit_buckets WHERE operation = 'cleanup_live'").Scan(&liveRemaining); err != nil {
+		t.Fatal(err)
+	}
+	if expiredRemaining != 0 || liveRemaining != 1 {
+		t.Fatalf("cleanup result expired_remaining=%d live_remaining=%d, want 0 and 1", expiredRemaining, liveRemaining)
 	}
 }
