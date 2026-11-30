@@ -27,19 +27,8 @@ func (s *PostgresStore) ResolvePrincipal(ctx context.Context, issuer, subject, o
 	}
 	var userID, resolvedOrganizationID string
 	err = s.pool.QueryRow(ctx, `
-SELECT ui.user_id::text, m.organization_id::text
-FROM user_identities AS ui
-JOIN users AS u ON u.id = ui.user_id
-JOIN memberships AS m ON m.user_id = u.id
-JOIN organizations AS o ON o.id = m.organization_id
-WHERE ui.issuer = $1
-  AND ui.subject = $2
-  AND ui.status = 'active'
-  AND u.status = 'active'
-  AND m.organization_id = $3
-  AND m.status = 'active'
-  AND o.status = 'active'
-FOR SHARE OF ui, u, m, o
+SELECT user_id::text, organization_id::text
+FROM public.nova_resolve_oidc_principal($1, $2, $3)
 `, issuer, subject, organizationUUID).Scan(&userID, &resolvedOrganizationID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.Principal{}, service.ErrEnrollmentRejected

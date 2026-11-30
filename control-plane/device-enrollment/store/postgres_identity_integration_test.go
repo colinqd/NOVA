@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/colinqd/NOVA/control-plane/device-enrollment/service"
@@ -31,6 +32,24 @@ func TestPostgresOIDCPrincipalResolution(t *testing.T) {
 		t.Fatal(err)
 	}
 	persistence, err := NewPostgresStore(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	authnConfig, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	authnConfig.AfterConnect = func(ctx context.Context, conn *pgx.Conn) error {
+		_, err := conn.Exec(ctx, "SET ROLE nova_authn")
+		return err
+	}
+	authnPool, err := pgxpool.NewWithConfig(ctx, authnConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer authnPool.Close()
+	persistence, err = NewPostgresStore(authnPool)
 	if err != nil {
 		t.Fatal(err)
 	}

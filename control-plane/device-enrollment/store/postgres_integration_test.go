@@ -53,7 +53,7 @@ func TestPostgresStoreIntegration(t *testing.T) {
 		t.Fatal("created challenge does not match persisted challenge")
 	}
 
-	loaded, err := store.GetChallenge(ctx, challenge.ID)
+	loaded, err := store.GetChallenge(ctx, principal, challenge.ID)
 	if err != nil {
 		t.Fatalf("get challenge: %v", err)
 	}

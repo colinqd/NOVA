@@ -53,7 +53,11 @@ jobs:
         run: |
           psql --host 127.0.0.1 --username nova --dbname nova_test --set ON_ERROR_STOP=1 \
             --file db/migrations/0001_core.sql \
-            --file db/migrations/0002_device_enrollment.sql
+            --file db/migrations/0002_device_enrollment.sql \
+            --file db/migrations/0003_device_certificate_issuance_worker.sql \
+            --file db/migrations/0004_user_identities.sql \
+            --file db/migrations/0005_api_rate_limit_buckets.sql \
+            --file db/migrations/0006_tenant_rls_roles.sql
       - name: Resolve Go modules
         working-directory: control-plane/device-enrollment
         run: |

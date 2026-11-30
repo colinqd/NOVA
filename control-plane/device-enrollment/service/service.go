@@ -107,7 +107,7 @@ type Challenge struct {
 // forbidden. The CA call itself must happen later, outside this transaction.
 type Store interface {
 	CreateChallenge(ctx context.Context, challenge Challenge, idempotencyKey string) (Challenge, error)
-	GetChallenge(ctx context.Context, challengeID ID) (Challenge, error)
+	GetChallenge(ctx context.Context, principal Principal, challengeID ID) (Challenge, error)
 	ConsumeAndEnqueue(ctx context.Context, challengeID ID, principal Principal, spkiHash, csrHash [32]byte, jobID ID) error
 }
 
@@ -229,7 +229,7 @@ func (s *Service) CompleteEnrollment(ctx context.Context, principal Principal, c
 	if err != nil || !validPrincipal(principal) || len(csrDER) == 0 || len(csrDER) > MaxCSRBytes {
 		return "", ErrEnrollmentRejected
 	}
-	challenge, err := s.store.GetChallenge(ctx, id)
+	challenge, err := s.store.GetChallenge(ctx, principal, id)
 	if err != nil || challenge.ID != id || !sameOwner(challenge, principal) {
 		return "", ErrEnrollmentRejected
 	}

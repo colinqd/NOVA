@@ -33,6 +33,28 @@ func NewPostgresStore(pool *pgxpool.Pool) (*PostgresStore, error) {
 
 var _ service.Store = (*PostgresStore)(nil)
 
+func beginTenantTx(ctx context.Context, pool *pgxpool.Pool, principal service.Principal) (pgx.Tx, error) {
+	if _, err := service.ParseID(principal.OrganizationID); err != nil {
+		return nil, service.ErrEnrollmentRejected
+	}
+	if _, err := service.ParseID(principal.UserID); err != nil {
+		return nil, service.ErrEnrollmentRejected
+	}
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `
+SELECT
+  set_config('nova.organization_id', $1, true),
+  set_config('nova.user_id', $2, true)
+`, principal.OrganizationID, principal.UserID); err != nil {
+		_ = tx.Rollback(context.Background())
+		return nil, fmt.Errorf("establish transaction-local tenant context: %w", err)
+	}
+	return tx, nil
+}
+
 const challengeSelect = `
 SELECT
   c.challenge_id::text,
@@ -130,7 +152,7 @@ func (s *PostgresStore) CreateChallenge(ctx context.Context, challenge service.C
 	if err := validateChallenge(challenge, idempotencyKey); err != nil {
 		return service.Challenge{}, err
 	}
-	tx, err := s.pool.Begin(ctx)
+	tx, err := beginTenantTx(ctx, s.pool, service.Principal{OrganizationID: challenge.OrganizationID, UserID: challenge.UserID})
 	if err != nil {
 		return service.Challenge{}, err
 	}
@@ -191,7 +213,10 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 }
 
 func (s *PostgresStore) recoverIdempotency(ctx context.Context, requested service.Challenge, key string, originalErr error) (service.Challenge, error) {
-	existing, consumed, unexpired, err := s.getChallengeByIdempotency(ctx, requested.OrganizationID, requested.UserID, key)
+	existing, consumed, unexpired, err := s.getChallengeByIdempotency(ctx, service.Principal{
+		OrganizationID: requested.OrganizationID,
+		UserID:         requested.UserID,
+	}, key)
 	if err != nil {
 		return service.Challenge{}, originalErr
 	}
@@ -206,32 +231,52 @@ func (s *PostgresStore) recoverIdempotency(ctx context.Context, requested servic
 	return existing, nil
 }
 
-func (s *PostgresStore) getChallengeByIdempotency(ctx context.Context, organizationID, userID, key string) (service.Challenge, bool, bool, error) {
-	orgUUID, err := uuidParam(organizationID)
+func (s *PostgresStore) getChallengeByIdempotency(ctx context.Context, principal service.Principal, key string) (service.Challenge, bool, bool, error) {
+	orgUUID, err := uuidParam(principal.OrganizationID)
 	if err != nil {
 		return service.Challenge{}, false, false, err
 	}
-	userUUID, err := uuidParam(userID)
+	userUUID, err := uuidParam(principal.UserID)
 	if err != nil {
 		return service.Challenge{}, false, false, err
 	}
-	row := s.pool.QueryRow(ctx, challengeSelect+`
+	tx, err := beginTenantTx(ctx, s.pool, principal)
+	if err != nil {
+		return service.Challenge{}, false, false, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	row := tx.QueryRow(ctx, challengeSelect+`
 WHERE c.organization_id = $1 AND c.user_id = $2 AND c.idempotency_key = $3
 `, orgUUID, userUUID, key)
-	return scanChallenge(row)
+	challenge, consumed, unexpired, err := scanChallenge(row)
+	if err != nil {
+		return service.Challenge{}, false, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return service.Challenge{}, false, false, err
+	}
+	return challenge, consumed, unexpired, nil
 }
 
-// GetChallenge returns the server-authoritative challenge values used to
-// reconstruct the PoP transcript. The nonce is public and must not be logged.
-func (s *PostgresStore) GetChallenge(ctx context.Context, challengeID service.ID) (service.Challenge, error) {
-	row := s.pool.QueryRow(ctx, challengeSelect+`
-WHERE c.challenge_id = $1
-`, uuidFromID(challengeID))
+// GetChallenge returns only a challenge visible to the authenticated tenant/user.
+// The nonce is public challenge material and must not be logged.
+func (s *PostgresStore) GetChallenge(ctx context.Context, principal service.Principal, challengeID service.ID) (service.Challenge, error) {
+	tx, err := beginTenantTx(ctx, s.pool, principal)
+	if err != nil {
+		return service.Challenge{}, service.ErrEnrollmentRejected
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	row := tx.QueryRow(ctx, challengeSelect+`
+WHERE c.challenge_id = $1 AND c.organization_id = $2 AND c.user_id = $3
+`, uuidFromID(challengeID), principal.OrganizationID, principal.UserID)
 	challenge, _, _, err := scanChallenge(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return service.Challenge{}, service.ErrEnrollmentRejected
 	}
 	if err != nil {
+		return service.Challenge{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return service.Challenge{}, err
 	}
 	return challenge, nil
@@ -254,7 +299,7 @@ func (s *PostgresStore) ConsumeAndEnqueue(ctx context.Context, challengeID servi
 		return service.ErrEnrollmentRejected
 	}
 
-	tx, err := s.pool.Begin(ctx)
+	tx, err := beginTenantTx(ctx, s.pool, principal)
 	if err != nil {
 		return err
 	}
@@ -345,23 +390,21 @@ func ensureActivePrincipal(ctx context.Context, tx pgx.Tx, principal service.Pri
 	if err != nil {
 		return service.ErrEnrollmentRejected
 	}
-	var one int
+	var active bool
 	err = tx.QueryRow(ctx, `
-SELECT 1
-FROM organizations AS o
-JOIN memberships AS m ON m.organization_id = o.id
-JOIN users AS u ON u.id = m.user_id
-WHERE o.id = $1
-  AND m.user_id = $2
-  AND o.status = 'active'
-  AND m.status = 'active'
-  AND u.status = 'active'
-FOR SHARE OF o, m, u
-`, orgUUID, userUUID).Scan(&one)
-	if errors.Is(err, pgx.ErrNoRows) {
+SELECT public.nova_assert_active_principal(
+  $1, $2,
+  nullif(current_setting('nova.organization_id', true), '')::uuid,
+  nullif(current_setting('nova.user_id', true), '')::uuid
+)
+`, orgUUID, userUUID).Scan(&active)
+	if err != nil {
+		return fmt.Errorf("check active tenant principal: %w", err)
+	}
+	if !active {
 		return service.ErrEnrollmentRejected
 	}
-	return err
+	return nil
 }
 
 func validateChallenge(challenge service.Challenge, idempotencyKey string) error {
