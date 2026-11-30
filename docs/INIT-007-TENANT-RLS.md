@@ -1,6 +1,6 @@
 # INIT-007 — PostgreSQL Tenant RLS and Runtime Roles
 
-Status: migration and database-role isolation prototype. Runtime service wiring and production grants remain gated.
+Status: database-role isolation and transaction-local tenant-context wiring implemented in PR #38; production role provisioning and target-environment verification remain gated.
 
 ## Runtime role groups
 
@@ -23,7 +23,7 @@ Tenant policies use transaction-local settings:
 - `nova.organization_id`
 - `nova.user_id`
 
-The application must establish them with `set_config(..., true)` inside the same transaction that accesses tenant tables. Missing or empty tenant context matches no tenant rows. Never use session-level SET on a pooled connection.
+The API Store and rate limiter establish them with `set_config(..., true)` inside the same transaction that accesses tenant tables. Restricted-role integration tests exercise these paths. Missing or empty tenant context matches no tenant rows. Never use session-level SET on a pooled connection.
 
 The settings are trusted application context, not an authentication mechanism. The API must derive them only from the verified principal and must not accept tenant/user IDs from request JSON or arbitrary headers. SQL injection prevention and parameterized queries remain mandatory.
 
@@ -51,9 +51,9 @@ Unclassified/global tables have no grants to these runtime roles.
 
 ## Remaining gates
 
-- Wire PostgresStore methods to set transaction-local tenant context from the verified principal. Do not enable the restricted API role in deployment until this is complete.
-- Wire PostgresLimiter to set transaction-local organization/user context and use the nova_rate_limiter role.
-- Validate the CA worker using only nova_ca_worker credentials.
+- Provision production LOGIN principals and grant each exactly one runtime group; keep credentials in the secret manager.
+- Validate restricted-role integration in the target environment and audit login memberships.
+- Define explicit revocation-vs-in-flight-request semantics; the read-only AuthN resolver does not take row locks.
 - Add production role provisioning/rotation runbook and verify role memberships in deployment.
 - Review every table/query grant and add RLS tests for new tenant tables in migrations.
 - Add RLS context reset/leak tests using a reused pooled connection.
