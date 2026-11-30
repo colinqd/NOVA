@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS nova_control.node_enrollment_issuances (
     organization_id UUID NOT NULL,
     certificate_id UUID NOT NULL UNIQUE,
     certificate_sha256 CHAR(64) NOT NULL UNIQUE,
+    certificate_der BYTEA NOT NULL,
+    csr_sha256 CHAR(64) NOT NULL,
     serial_number TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('issued', 'activated')),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
