@@ -17,6 +17,22 @@ INSERT INTO user_identities (user_id, issuer, subject, status) VALUES
   ('aaaaaaaa-0000-4000-8000-000000000001', 'https://issuer.example.test/', 'rls-a', 'active'),
   ('bbbbbbbb-0000-4000-8000-000000000002', 'https://issuer.example.test/', 'rls-b', 'active');
 
+-- The NOLOGIN guard owner can see only active authorization rows.
+SET ROLE nova_authn_guard;
+DO $
+BEGIN
+  IF (SELECT count(*) FROM public.organizations o
+      JOIN public.memberships m ON m.organization_id = o.id
+      JOIN public.users u ON u.id = m.user_id
+      WHERE o.id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+        AND m.user_id = 'aaaaaaaa-0000-4000-8000-000000000001'
+        AND o.status = 'active' AND m.status = 'active' AND u.status = 'active') <> 1 THEN
+    RAISE EXCEPTION 'definer guard cannot see active tenant membership';
+  END IF;
+END
+$;
+RESET ROLE;
+
 -- API role: no tenant context sees no tenant rows.
 SET ROLE nova_api;
 BEGIN;
@@ -40,6 +56,10 @@ BEGIN
   END IF;
   IF EXISTS (SELECT 1 FROM devices WHERE id = 'bbbbbbbb-1111-4111-8111-bbbbbbbbbbbb') THEN
     RAISE EXCEPTION 'RLS leak: tenant A saw tenant B device';
+  END IF;
+  IF current_setting('nova.organization_id', true) IS DISTINCT FROM 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
+     OR current_setting('nova.user_id', true) IS DISTINCT FROM 'aaaaaaaa-0000-4000-8000-000000000001' THEN
+    RAISE EXCEPTION 'transaction-local tenant GUCs are not set as expected';
   END IF;
   IF NOT public.nova_assert_active_principal(
     'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
