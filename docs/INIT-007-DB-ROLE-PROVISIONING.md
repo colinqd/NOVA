@@ -4,8 +4,8 @@ This is a deployment runbook template, not an executable production credential f
 
 ## Preconditions
 
-- Apply migrations 0001-0006 with a dedicated migration identity that has the required CREATEROLE capability.
-- Confirm all runtime group roles exist and have NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT and NOBYPASSRLS.
+- Apply migrations 0001-0008 with a dedicated migration identity that has the required CREATEROLE capability.
+- Confirm all runtime group roles exist and have NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT and NOBYPASSRLS. The nova_device_lifecycle_guard is a SECURITY DEFINER function owner, not a runtime login group.
 - Never run application services using the migration owner or PostgreSQL superuser.
 - Keep LOGIN credentials in the deployment secret manager. Do not commit passwords, DSNs or secret values.
 
@@ -46,11 +46,23 @@ SELECT
 FROM pg_auth_members membership
 JOIN pg_roles member ON member.oid = membership.member
 JOIN pg_roles granted ON granted.oid = membership.roleid
-WHERE granted.rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter', 'nova_rate_limit_maintenance', 'nova_device_lifecycle_guard')
+WHERE granted.rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter', 'nova_rate_limit_maintenance')
 ORDER BY login_role, runtime_group;
 ```
 
-Expected: each login maps to exactly one runtime group; every login has all privileged attributes false; inherited runtime privileges are true.
+Expected: each login maps to exactly one runtime group; every login has all privileged attributes false; inherited runtime privileges are true. Separately verify the lifecycle guard is NOLOGIN/NOSUPERUSER/NOBYPASSRLS and has no LOGIN member:
+
+```sql
+SELECT rolname, rolcanlogin, rolsuper, rolbypassrls
+FROM pg_roles WHERE rolname = 'nova_device_lifecycle_guard';
+
+SELECT count(*) AS lifecycle_guard_members
+FROM pg_auth_members m
+JOIN pg_roles r ON r.oid = m.roleid
+WHERE r.rolname = 'nova_device_lifecycle_guard';
+```
+
+Both `rolcanlogin` and `rolsuper`/`rolbypassrls` must be false, and `lifecycle_guard_members` must be zero.
 
 ## Connection pool separation
 
