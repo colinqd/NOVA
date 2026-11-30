@@ -390,22 +390,17 @@ func ensureActivePrincipal(ctx context.Context, tx pgx.Tx, principal service.Pri
 	if err != nil {
 		return service.ErrEnrollmentRejected
 	}
-	var one int
+	var active bool
 	err = tx.QueryRow(ctx, `
-SELECT 1
-FROM organizations AS o
-JOIN memberships AS m ON m.organization_id = o.id
-JOIN users AS u ON u.id = m.user_id
-WHERE o.id = $1
-  AND m.user_id = $2
-  AND o.status = 'active'
-  AND m.status = 'active'
-  AND u.status = 'active'
-`, orgUUID, userUUID).Scan(&one)
-	if errors.Is(err, pgx.ErrNoRows) {
+SELECT public.nova_assert_active_principal($1, $2)
+`, orgUUID, userUUID).Scan(&active)
+	if err != nil {
+		return fmt.Errorf("check active tenant principal: %w", err)
+	}
+	if !active {
 		return service.ErrEnrollmentRejected
 	}
-	return err
+	return nil
 }
 
 func validateChallenge(challenge service.Challenge, idempotencyKey string) error {
