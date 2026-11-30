@@ -27,7 +27,7 @@ These are conservative starting values for tests and must be tuned against expec
 
 ## Retention
 
-Each bucket expires one hour after the end of its window. Migration 0005 adds an expires_at index. Migration 0007 adds a separate NOLOGIN maintenance group that can SELECT/DELETE only rows whose expires_at has passed. CleanupExpired deletes at most 10,000 rows per call using database time and a bounded CTE; it is not performed on the request path. Use one scheduled maintenance worker per database to avoid redundant concurrent cleanup work.
+Each bucket expires one hour after the end of its window. Migration 0005 adds an expires_at index. Migration 0007 adds a separate NOLOGIN maintenance group that can SELECT/DELETE only rows whose expires_at has passed. CleanupExpired deletes at most 10,000 rows per call using database time and a bounded CTE. CleanupRunner.RunOnce caps each execution at 100 batches (up to 1,000,000 rows at maximum configured batch size); CleanupRunner.Run performs an immediate run and repeats at a configured interval until context cancellation. RunWithObserver reports per-run deleted counts and errors for metrics; database errors are returned to the process supervisor. Cleanup is never performed on the request path. Use one scheduled maintenance worker per database to avoid redundant concurrent cleanup work.
 
 ## Limitations and production gates
 

@@ -37,6 +37,37 @@ func TestNewPostgresLimiterValidatesConfiguration(t *testing.T) {
 	}
 }
 
+func TestNewCleanupRunnerValidatesConfiguration(t *testing.T) {
+	if _, err := NewCleanupRunner(nil, CleanupConfig{
+		BatchSize: 1, MaxBatchesPerRun: 1, Interval: time.Minute,
+	}); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("nil pool error=%v", err)
+	}
+	pool, err := pgxpool.New(context.Background(), "postgres://nova:nova@127.0.0.1:1/nova?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	cases := []CleanupConfig{
+		{BatchSize: 0, MaxBatchesPerRun: 1, Interval: time.Minute},
+		{BatchSize: maxCleanupBatchSize + 1, MaxBatchesPerRun: 1, Interval: time.Minute},
+		{BatchSize: 1, MaxBatchesPerRun: 0, Interval: time.Minute},
+		{BatchSize: 1, MaxBatchesPerRun: 101, Interval: time.Minute},
+		{BatchSize: 1, MaxBatchesPerRun: 1, Interval: time.Millisecond},
+		{BatchSize: 1, MaxBatchesPerRun: 1, Interval: 25 * time.Hour},
+	}
+	for _, config := range cases {
+		if _, err := NewCleanupRunner(pool, config); !errors.Is(err, ErrInvalidConfig) {
+			t.Fatalf("invalid cleanup config %+v error=%v", config, err)
+		}
+	}
+	if _, err := NewCleanupRunner(pool, CleanupConfig{
+		BatchSize: 100, MaxBatchesPerRun: 3, Interval: time.Minute,
+	}); err != nil {
+		t.Fatalf("valid cleanup config rejected: %v", err)
+	}
+}
+
 func TestCleanupExpiredValidatesBatchBounds(t *testing.T) {
 	if _, err := CleanupExpired(context.Background(), nil, 1); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatalf("nil pool error=%v", err)

@@ -136,14 +136,42 @@ VALUES
 		t.Fatalf("maintenance role can see %d live buckets, want 0", liveVisible)
 	}
 
+	runner, err := NewCleanupRunner(maintenancePool, CleanupConfig{
+		BatchSize: 1, MaxBatchesPerRun: 1, Interval: time.Minute,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for i, want := range []int{1, 1, 0} {
-		deleted, err := CleanupExpired(ctx, maintenancePool, 1)
+		deleted, err := runner.RunOnce(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if deleted != want {
-			t.Fatalf("cleanup batch %d deleted=%d, want %d", i+1, deleted, want)
+			t.Fatalf("cleanup run %d deleted=%d, want %d", i+1, deleted, want)
 		}
+	}
+	cancelledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := runner.Run(cancelledCtx); err != nil {
+		t.Fatalf("cleanup runner did not stop cleanly on pre-cancelled context: %v", err)
+	}
+	runCtx, stopRun := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer stopRun()
+	observedRuns := 0
+	if err := runner.RunWithObserver(runCtx, func(deleted int, runErr error) {
+		observedRuns++
+		if runErr != nil {
+			t.Errorf("cleanup observer received error: %v", runErr)
+		}
+		if deleted < 0 {
+			t.Errorf("cleanup observer received negative delete count: %d", deleted)
+		}
+	}); err != nil {
+		t.Fatalf("cleanup runner did not stop cleanly during interval wait: %v", err)
+	}
+	if observedRuns == 0 {
+		t.Fatal("cleanup observer was not called for the immediate run")
 	}
 	var expiredRemaining, liveRemaining int
 	if err := ownerPool.QueryRow(ctx, "SELECT count(*) FROM api_rate_limit_buckets WHERE operation IN ($1, $2)", "cleanup_expired_1_"+suffix, "cleanup_expired_2_"+suffix).Scan(&expiredRemaining); err != nil {
