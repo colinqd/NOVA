@@ -1,0 +1,35 @@
+name: Node CA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'control-plane/nodeca/**'
+      - '.github/workflows/nodeca.yml'
+  pull_request:
+    paths:
+      - 'control-plane/nodeca/**'
+      - '.github/workflows/nodeca.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nodeca:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: control-plane/nodeca
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up Go
+        uses: actions/setup-go@0a12ed9d6a96ab950c8f026ed9f722fe0da7ef32
+        with:
+          go-version: '1.23.x'
+      - name: Test with race detector
+        run: go test -race ./...
+      - name: Vet
+        run: go vet ./...
