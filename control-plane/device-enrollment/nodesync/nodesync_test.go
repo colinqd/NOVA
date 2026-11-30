@@ -11,11 +11,11 @@ import (
 )
 
 type fakeStore struct {
-	batch Batch
-	cursor Cursor
-	err error
+	batch      Batch
+	cursor     Cursor
+	err        error
 	fetchCalls int
-	ackCalls int
+	ackCalls   int
 }
 
 func (f *fakeStore) FetchEvents(_ context.Context, _ Principal, _ int) (Batch, error) {
@@ -30,7 +30,7 @@ func (f *fakeStore) AcknowledgeEvents(_ context.Context, _ Principal, _ int64) (
 
 func validPrincipal() Principal {
 	return Principal{
-		NodeID: "11111111-1111-4111-8111-111111111111",
+		NodeID:         "11111111-1111-4111-8111-111111111111",
 		OrganizationID: "22222222-2222-4222-8222-222222222222",
 	}
 }
