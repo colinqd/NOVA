@@ -164,8 +164,8 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'node is not assigned to organization' USING ERRCODE = '42501';
   END IF;
-  IF last_sequence > current_sequence THEN
-    RAISE EXCEPTION 'node cursor is ahead of event stream' USING ERRCODE = 'P0004';
+  IF last_sequence > current_sequence OR offered_sequence > current_sequence THEN
+    RAISE EXCEPTION 'node cursor or offered sequence is ahead of event stream' USING ERRCODE = 'P0004';
   END IF;
   RETURN NEXT;
 END
@@ -215,7 +215,13 @@ BEGIN
   IF NOT FOUND THEN
     RAISE EXCEPTION 'node is not assigned to organization' USING ERRCODE = '42501';
   END IF;
-  IF p_offered_through <= cursor_sequence THEN
+  IF current_offer > head_sequence THEN
+    RAISE EXCEPTION 'offered cursor is ahead of event head' USING ERRCODE = 'P0004';
+  END IF;
+  IF p_offered_through < cursor_sequence THEN
+    RAISE EXCEPTION 'offered sequence would regress cursor' USING ERRCODE = 'P0003';
+  END IF;
+  IF p_offered_through = cursor_sequence THEN
     RETURN;
   END IF;
   IF p_offered_through > head_sequence THEN
@@ -289,6 +295,9 @@ BEGIN
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'node is not assigned to organization' USING ERRCODE = '42501';
+  END IF;
+  IF current_offer > head_sequence THEN
+    RAISE EXCEPTION 'offered cursor is ahead of event head' USING ERRCODE = 'P0004';
   END IF;
   IF p_through_sequence < cursor_sequence THEN
     RAISE EXCEPTION 'acknowledgement would regress cursor' USING ERRCODE = 'P0003';
