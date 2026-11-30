@@ -10,7 +10,6 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/colinqd/NOVA/control-plane/nodeca"
@@ -152,8 +151,8 @@ func StreamServerInterceptor(resolver Resolver) grpc.StreamServerInterceptor {
 func RequireMatchingNodeID(ctx context.Context, claimedNodeID string) error {
 	principal, ok := PrincipalFromContext(ctx)
 	if !ok { return status.Error(codes.Unauthenticated, "authenticated node principal required") }
-	if claimedNodeID != "" && claimedNodeID != principal.NodeID {
-		return status.Error(codes.PermissionDenied, fmt.Sprintf("claimed node identity does not match authenticated principal"))
+	if claimedNodeID != principal.NodeID {
+		return status.Error(codes.PermissionDenied, "claimed node identity does not match authenticated principal")
 	}
 	return nil
 }
