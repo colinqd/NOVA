@@ -94,7 +94,7 @@ RESET ROLE;
 -- AuthN can resolve a verified subject through a narrowly scoped function,
 -- but cannot read identity, user or membership tables directly.
 SET ROLE nova_authn;
-DO $
+DO $authn$
 DECLARE
   resolved_user UUID;
 BEGIN
@@ -113,7 +113,7 @@ BEGIN
     NULL;
   END;
 END
-$;
+$authn$;
 RESET ROLE;
 
 -- The rate limiter can access only the current organization/user bucket.
