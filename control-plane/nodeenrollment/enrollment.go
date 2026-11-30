@@ -61,7 +61,7 @@ type Service struct {
 	now func() time.Time
 }
 
-func New(db DBTXBeginner, hasher TokenHasher, issuer Issuer, ca *x509.Certificate, issuerID string, leafLifetime time.Duration) (*Service, error) {
+func New(db *sql.DB, hasher TokenHasher, issuer Issuer, ca *x509.Certificate, issuerID string, leafLifetime time.Duration) (*Service, error) {
 	if db == nil || hasher == nil || issuer == nil || ca == nil || issuerID == "" {
 		return nil, errors.New("nodeenrollment: database, token hasher, issuer, CA certificate and issuer ID are required")
 	}
@@ -200,19 +200,26 @@ func (s *Service) Enroll(ctx context.Context, token, csrDER, idempotencyKey, act
 	now := s.now().UTC()
 
 	var issuerActive bool
+	caFingerprint := sha256.Sum256(s.ca.Raw)
+	caFingerprintHex := hex.EncodeToString(caFingerprint[:])
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM nova_control.node_certificate_issuers
-		WHERE issuer_id=$1::uuid AND status='active' AND not_before <= CURRENT_TIMESTAMP AND not_after > CURRENT_TIMESTAMP)`, s.issuerID).Scan(&issuerActive)
-	if err != nil || !issuerActive { return IssuedCertificate{}, errors.New("nodeenrollment: configured certificate issuer is not active") }
+		WHERE issuer_id=$1::uuid AND lower(certificate_sha256)=lower($2)
+		  AND status='active' AND not_before <= CURRENT_TIMESTAMP AND not_after > CURRENT_TIMESTAMP)`,
+		s.issuerID, caFingerprintHex).Scan(&issuerActive)
+	if err != nil || !issuerActive { return IssuedCertificate{}, errors.New("nodeenrollment: configured certificate issuer is not active or fingerprint mismatched") }
 	_, err = tx.ExecContext(ctx, `INSERT INTO nova_control.node_certificates
 		(certificate_id, node_id, issuer_id, serial_number, sha256_fingerprint, status,
 		 not_before, not_after, issued_at, activated_at)
 		VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, 'active', $6, $7, $8, $8)`,
 		certID, nodeID, s.issuerID, serial, fingerprintHex, leaf.NotBefore, leaf.NotAfter, now)
 	if err != nil { return IssuedCertificate{}, fmt.Errorf("nodeenrollment: persist certificate: %w", err) }
-	_, err = tx.ExecContext(ctx, `UPDATE nova_control.nodes
+	activation, err := tx.ExecContext(ctx, `UPDATE nova_control.nodes
 		SET state='active', activated_at=$2, updated_at=$2
 		WHERE node_id=$1::uuid AND state='pending'`, nodeID, now)
 	if err != nil { return IssuedCertificate{}, fmt.Errorf("nodeenrollment: activate node: %w", err) }
+	if changed, rowsErr := activation.RowsAffected(); rowsErr != nil || changed != 1 {
+		return IssuedCertificate{}, errors.New("nodeenrollment: node activation did not affect exactly one pending node")
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO nova_control.node_enrollment_issuances
 		(issuance_id, idempotency_key, token_id, node_id, organization_id,
 		 certificate_id, certificate_sha256, certificate_der, csr_sha256, serial_number, status, activated_at)
