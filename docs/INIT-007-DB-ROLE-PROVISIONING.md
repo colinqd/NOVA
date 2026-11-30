@@ -4,7 +4,7 @@ This is a deployment runbook template, not an executable production credential f
 
 ## Preconditions
 
-- Apply migrations 0001-0008 with a dedicated migration identity that has the required CREATEROLE capability.
+- Apply migrations 0001-0009 with a dedicated migration identity that has the required CREATEROLE capability.
 - Confirm all runtime group roles exist and have NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT and NOBYPASSRLS. The nova_device_lifecycle_guard is a SECURITY DEFINER function owner, not a runtime login group.
 - Never run application services using the migration owner or PostgreSQL superuser.
 - Keep LOGIN credentials in the deployment secret manager. Do not commit passwords, DSNs or secret values.
@@ -19,12 +19,14 @@ CREATE ROLE nova_authn_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT N
 CREATE ROLE nova_ca_worker_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
 CREATE ROLE nova_rate_limiter_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
 CREATE ROLE nova_rate_limit_maintenance_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
+CREATE ROLE nova_node_sync_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
 
 GRANT nova_api TO nova_api_login;
 GRANT nova_authn TO nova_authn_login;
 GRANT nova_ca_worker TO nova_ca_worker_login;
 GRANT nova_rate_limiter TO nova_rate_limiter_login;
 GRANT nova_rate_limit_maintenance TO nova_rate_limit_maintenance_login;
+GRANT nova_node_sync TO nova_node_sync_login;
 ```
 
 Assign each credential to exactly one service. Do not grant one login principal multiple runtime groups. Do not grant runtime principals membership in migration, owner, backup or administrative roles.
@@ -46,7 +48,7 @@ SELECT
 FROM pg_auth_members membership
 JOIN pg_roles member ON member.oid = membership.member
 JOIN pg_roles granted ON granted.oid = membership.roleid
-WHERE granted.rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter', 'nova_rate_limit_maintenance')
+WHERE granted.rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter', 'nova_rate_limit_maintenance', 'nova_node_sync')
 ORDER BY login_role, runtime_group;
 ```
 
@@ -72,8 +74,9 @@ Use separate DSNs and connection pools:
 - CA issuance worker -> nova_ca_worker_login
 - PostgreSQL rate limiter -> nova_rate_limiter_login
 - Expired-bucket cleanup -> nova_rate_limit_maintenance_login
+- Node revocation sync service -> nova_node_sync_login
 
-Do not share a pool across roles. Tenant Store and limiter operations set transaction-local nova.organization_id and nova.user_id values from a verified Principal. The CA worker intentionally has cross-tenant outbox visibility. The AuthN role can only execute the constrained active-identity resolver. The maintenance role can only see/delete expired rate-limit buckets. The lifecycle guard is a NOLOGIN SECURITY DEFINER function owner and must never receive a LOGIN principal; nova_api receives EXECUTE on the constrained revocation function but no direct credential-status UPDATE grants.
+Do not share a pool across roles. Tenant Store and limiter operations set transaction-local nova.organization_id and nova.user_id values from a verified Principal. The CA worker intentionally has cross-tenant outbox visibility. The AuthN role can only execute the constrained active-identity resolver. The maintenance role can only see/delete expired rate-limit buckets. The lifecycle guard and node-sync guard are NOLOGIN SECURITY DEFINER function owners and must never receive LOGIN principals; nova_api receives EXECUTE on the constrained revocation function but no direct credential-status UPDATE grants. The node sync role is read-only for events and can advance cursors only through guarded database functions.
 
 ## Rollout gate
 
