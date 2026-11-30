@@ -43,3 +43,7 @@ The ratelimit package implements shared PostgreSQL fixed-window counters per org
 ## Device revocation prototype
 
 The revocation package validates device IDs, reason codes and idempotency tokens. The PostgreSQL Store calls a tenant-bound SECURITY DEFINER function owned by `nova_device_lifecycle_guard`; the API role receives EXECUTE only. Revocation atomically consumes pending challenges, cancels issuance jobs, revokes certificates and keys, marks the device revoked and appends an organization-sequenced event. Device owners may revoke their own devices; organization owners/admins may revoke any device in their tenant. See `docs/INIT-007-DEVICE-REVOCATION.md`. Node synchronization and public HTTP routing are not yet implemented.
+
+## Node revocation synchronization prototype
+
+The `nodesync` package provides a node-principal-bound event pull/ack core with contiguous sequence validation, page bounds, cursor-gap rejection and a five-minute freshness signal. Migration 0009 creates a read-only `nova_node_sync` role and guarded cursor functions; node sync cannot directly update cursor state or read device/certificate tables. The Node Principal must come from future mTLS certificate validation; no HTTP endpoint or edge-side fail-closed/session drain is included yet. See `docs/INIT-007-NODE-REVOCATION-SYNC.md`.
