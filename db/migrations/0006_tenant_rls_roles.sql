@@ -19,6 +19,9 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nova_rate_limiter') THEN
     CREATE ROLE nova_rate_limiter NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'nova_authn_guard') THEN
+    CREATE ROLE nova_authn_guard NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+  END IF;
 END
 $roles$;
 
@@ -26,18 +29,17 @@ ALTER ROLE nova_api NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPA
 ALTER ROLE nova_authn NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
 ALTER ROLE nova_ca_worker NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
 ALTER ROLE nova_rate_limiter NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
+ALTER ROLE nova_authn_guard NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
 
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM nova_api, nova_authn, nova_ca_worker, nova_rate_limiter;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM nova_api, nova_authn, nova_ca_worker, nova_rate_limiter;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM nova_api, nova_authn, nova_ca_worker, nova_rate_limiter, nova_authn_guard;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM nova_api, nova_authn, nova_ca_worker, nova_rate_limiter, nova_authn_guard;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
-GRANT USAGE ON SCHEMA public TO nova_api, nova_authn, nova_ca_worker, nova_rate_limiter;
+GRANT USAGE ON SCHEMA public TO nova_api, nova_authn, nova_ca_worker, nova_rate_limiter, nova_authn_guard;
 
 -- AuthN resolves verified (issuer, subject) to an active NOVA user and
 -- membership before an API transaction has established tenant context.
-GRANT SELECT ON user_identities, users, memberships, organizations TO nova_authn;
-GRANT SELECT ON organizations, memberships TO nova_api;
-GRANT SELECT ON users TO nova_api;
+GRANT SELECT, UPDATE (created_at) ON user_identities, users, memberships, organizations TO nova_authn_guard;
 GRANT SELECT, INSERT ON devices, device_keys TO nova_api;
 GRANT SELECT, INSERT, UPDATE ON device_enrollment_challenges TO nova_api;
 GRANT INSERT ON device_state_events TO nova_api;
@@ -86,29 +88,14 @@ END
 $rls$;
 
 -- Tenant context is transaction-local. Missing/empty context matches no rows.
-CREATE POLICY organizations_tenant_api ON organizations
-  FOR SELECT TO nova_api
-  USING (id = nullif(current_setting('nova.organization_id', true), '')::uuid);
-CREATE POLICY organizations_tenant_authn ON organizations
-  FOR SELECT TO nova_authn
-  USING (status = 'active');
-
-CREATE POLICY memberships_tenant_api ON memberships
-  FOR SELECT TO nova_api
-  USING (organization_id = nullif(current_setting('nova.organization_id', true), '')::uuid);
-CREATE POLICY memberships_authn ON memberships
-  FOR SELECT TO nova_authn
-  USING (status = 'active');
-
-CREATE POLICY users_self_api ON users
-  FOR SELECT TO nova_api
-  USING (id = nullif(current_setting('nova.user_id', true), '')::uuid);
-CREATE POLICY users_active_authn ON users
-  FOR SELECT TO nova_authn
-  USING (status = 'active');
-CREATE POLICY user_identities_authn ON user_identities
-  FOR SELECT TO nova_authn
-  USING (status = 'active');
+CREATE POLICY organizations_guard ON organizations
+  FOR SELECT TO nova_authn_guard USING (status = 'active');
+CREATE POLICY memberships_guard ON memberships
+  FOR SELECT TO nova_authn_guard USING (status = 'active');
+CREATE POLICY users_guard ON users
+  FOR SELECT TO nova_authn_guard USING (status = 'active');
+CREATE POLICY user_identities_guard ON user_identities
+  FOR SELECT TO nova_authn_guard USING (status = 'active');
 
 CREATE POLICY devices_tenant_api ON devices
   FOR ALL TO nova_api
@@ -192,6 +179,71 @@ CREATE POLICY rate_limits_tenant_limiter ON api_rate_limit_buckets
     AND user_id = nullif(current_setting('nova.user_id', true), '')::uuid
   );
 
+-- A NOLOGIN SECURITY DEFINER guard owns the row-locking authorization
+-- checks. Runtime API/AuthN roles get EXECUTE only, not table UPDATE privileges.
+CREATE OR REPLACE FUNCTION public.nova_resolve_oidc_principal(
+  p_issuer TEXT, p_subject TEXT, p_organization_id UUID
+)
+RETURNS TABLE(user_id UUID, organization_id UUID)
+LANGUAGE sql
+VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = on
+AS $function$
+  SELECT ui.user_id, m.organization_id
+  FROM public.user_identities AS ui
+  JOIN public.users AS u ON u.id = ui.user_id
+  JOIN public.memberships AS m ON m.user_id = u.id
+  JOIN public.organizations AS o ON o.id = m.organization_id
+  WHERE ui.issuer = p_issuer
+    AND ui.subject = p_subject
+    AND ui.status = 'active'
+    AND u.status = 'active'
+    AND m.organization_id = p_organization_id
+    AND m.status = 'active'
+    AND o.status = 'active'
+  FOR SHARE OF ui, u, m, o
+$function$;
+
+ALTER FUNCTION public.nova_resolve_oidc_principal(TEXT, TEXT, UUID) OWNER TO nova_authn_guard;
+REVOKE ALL ON FUNCTION public.nova_resolve_oidc_principal(TEXT, TEXT, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.nova_resolve_oidc_principal(TEXT, TEXT, UUID) TO nova_authn;
+
+CREATE OR REPLACE FUNCTION public.nova_assert_active_principal(
+  p_organization_id UUID, p_user_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+SET row_security = on
+AS $function$
+BEGIN
+  IF p_organization_id IS DISTINCT FROM nullif(current_setting('nova.organization_id', true), '')::uuid
+     OR p_user_id IS DISTINCT FROM nullif(current_setting('nova.user_id', true), '')::uuid THEN
+    RETURN FALSE;
+  END IF;
+
+  PERFORM 1
+  FROM public.organizations AS o
+  JOIN public.memberships AS m ON m.organization_id = o.id
+  JOIN public.users AS u ON u.id = m.user_id
+  WHERE o.id = p_organization_id
+    AND m.user_id = p_user_id
+    AND o.status = 'active'
+    AND m.status = 'active'
+    AND u.status = 'active'
+  FOR SHARE OF o, m, u;
+  RETURN FOUND;
+END
+$function$;
+
+ALTER FUNCTION public.nova_assert_active_principal(UUID, UUID) OWNER TO nova_authn_guard;
+REVOKE ALL ON FUNCTION public.nova_assert_active_principal(UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.nova_assert_active_principal(UUID, UUID) TO nova_api;
+
 -- Explicitly document that unclassified global tables have no runtime grants.
 COMMENT ON ROLE nova_api IS
   'NOLOGIN tenant API group. Use a dedicated LOGIN principal; set nova.organization_id and nova.user_id transaction-locally. Never grant BYPASSRLS.';
@@ -201,5 +253,7 @@ COMMENT ON ROLE nova_ca_worker IS
   'NOLOGIN CA issuance worker group; cross-tenant queue access is intentional and isolated from API credentials.';
 COMMENT ON ROLE nova_rate_limiter IS
   'NOLOGIN rate limiter group; may access only the caller-scoped rate bucket rows.';
+COMMENT ON ROLE nova_authn_guard IS
+  'NOLOGIN SECURITY DEFINER function owner for row-locking identity and membership checks; never grant membership to runtime logins.';
 
 COMMIT;
