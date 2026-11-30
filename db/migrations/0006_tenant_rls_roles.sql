@@ -33,6 +33,7 @@ ALTER ROLE nova_authn_guard NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERI
 
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM nova_api, nova_authn, nova_ca_worker, nova_rate_limiter, nova_authn_guard;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM nova_api, nova_authn, nova_ca_worker, nova_rate_limiter, nova_authn_guard;
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO nova_api, nova_authn, nova_ca_worker, nova_rate_limiter, nova_authn_guard;
