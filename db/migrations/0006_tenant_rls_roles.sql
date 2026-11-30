@@ -229,27 +229,25 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 SET row_security = on
 AS $function$
+DECLARE
+  matched_user_id UUID;
 BEGIN
   IF p_organization_id IS DISTINCT FROM nullif(current_setting('nova.organization_id', true), '')::uuid
      OR p_user_id IS DISTINCT FROM nullif(current_setting('nova.user_id', true), '')::uuid THEN
     RETURN FALSE;
   END IF;
 
-  DECLARE
-    matched_user_id UUID;
-  BEGIN
-    SELECT u.id INTO matched_user_id
-    FROM public.organizations AS o
-    JOIN public.memberships AS m ON m.organization_id = o.id
-    JOIN public.users AS u ON u.id = m.user_id
-    WHERE o.id = p_organization_id
-      AND m.user_id = p_user_id
-      AND o.status = 'active'
-      AND m.status = 'active'
-      AND u.status = 'active'
-    FOR SHARE OF o, m, u;
-    RETURN matched_user_id IS NOT NULL;
-  END;
+  SELECT u.id INTO matched_user_id
+  FROM public.organizations AS o
+  JOIN public.memberships AS m ON m.organization_id = o.id
+  JOIN public.users AS u ON u.id = m.user_id
+  WHERE o.id = p_organization_id
+    AND m.user_id = p_user_id
+    AND o.status = 'active'
+    AND m.status = 'active'
+    AND u.status = 'active'
+  FOR SHARE OF o, m, u;
+  RETURN matched_user_id IS NOT NULL;
 END
 $function$;
 
