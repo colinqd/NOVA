@@ -39,3 +39,7 @@ The httpapi package exposes POST challenge/completion handlers. The authn middle
 ## Distributed rate limiting
 
 The ratelimit package implements shared PostgreSQL fixed-window counters per organization/user/operation. Default prototype thresholds are configurable (5 challenge requests/minute, 10 completion requests/minute). DB failures fail closed; gateway/IP DDoS controls and scheduled cleanup monitoring remain deployment tasks. Migration 0007 adds a dedicated maintenance role; CleanupExpired performs bounded database-clock deletes and CleanupRunner provides an immediate-then-interval background loop with bounded work per run and graceful context cancellation. It never runs on the request path. See docs/INIT-007-RATE-LIMIT.md.
+
+## Device revocation prototype
+
+The revocation package validates device IDs, reason codes and idempotency tokens. The PostgreSQL Store calls a tenant-bound SECURITY DEFINER function owned by `nova_device_lifecycle_guard`; the API role receives EXECUTE only. Revocation atomically consumes pending challenges, cancels issuance jobs, revokes certificates and keys, marks the device revoked and appends an organization-sequenced event. Device owners may revoke their own devices; organization owners/admins may revoke any device in their tenant. See `docs/INIT-007-DEVICE-REVOCATION.md`. Node synchronization and public HTTP routing are not yet implemented.
