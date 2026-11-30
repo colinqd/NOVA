@@ -46,7 +46,7 @@ SELECT
 FROM pg_auth_members membership
 JOIN pg_roles member ON member.oid = membership.member
 JOIN pg_roles granted ON granted.oid = membership.roleid
-WHERE granted.rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter', 'nova_rate_limit_maintenance')
+WHERE granted.rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter', 'nova_rate_limit_maintenance', 'nova_device_lifecycle_guard')
 ORDER BY login_role, runtime_group;
 ```
 
@@ -61,7 +61,7 @@ Use separate DSNs and connection pools:
 - PostgreSQL rate limiter -> nova_rate_limiter_login
 - Expired-bucket cleanup -> nova_rate_limit_maintenance_login
 
-Do not share a pool across roles. Tenant Store and limiter operations set transaction-local nova.organization_id and nova.user_id values from a verified Principal. The CA worker intentionally has cross-tenant outbox visibility. The AuthN role can only execute the constrained active-identity resolver. The maintenance role can only see/delete expired rate-limit buckets.
+Do not share a pool across roles. Tenant Store and limiter operations set transaction-local nova.organization_id and nova.user_id values from a verified Principal. The CA worker intentionally has cross-tenant outbox visibility. The AuthN role can only execute the constrained active-identity resolver. The maintenance role can only see/delete expired rate-limit buckets. The lifecycle guard is a NOLOGIN SECURITY DEFINER function owner and must never receive a LOGIN principal; nova_api receives EXECUTE on the constrained revocation function but no direct credential-status UPDATE grants.
 
 ## Rollout gate
 
