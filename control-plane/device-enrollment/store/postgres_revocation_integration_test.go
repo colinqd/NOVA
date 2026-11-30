@@ -81,6 +81,10 @@ func TestPostgresDeviceRevocationIntegration(t *testing.T) {
 		t.Fatalf("idempotent result=%+v, original=%+v", retry, result)
 	}
 
+	if _, err := svc.RevokeDevice(ctx, principal, deviceID, "admin_action", "request-revoke-1", "revoke-key-1"); !errors.Is(err, revocation.ErrIdempotencyConflict) {
+		t.Fatalf("same key with changed reason error=%v, want conflict", err)
+	}
+
 	otherDeviceID := createRevocableDevice(t, ctx, ownerPool, principal, "revocation-other", false)
 	if _, err := svc.RevokeDevice(ctx, principal, otherDeviceID, "admin_action", "request-revoke-2", "revoke-key-1"); !errors.Is(err, revocation.ErrIdempotencyConflict) {
 		t.Fatalf("cross-device idempotency reuse error=%v, want conflict", err)
