@@ -234,6 +234,11 @@ AS $function$
 DECLARE
   matched_user_id UUID;
 BEGIN
+  IF p_organization_id IS DISTINCT FROM p_context_organization_id
+     OR p_user_id IS DISTINCT FROM p_context_user_id THEN
+    RETURN FALSE;
+  END IF;
+
   SELECT u.id INTO matched_user_id
   FROM public.organizations AS o
   JOIN public.memberships AS m ON m.organization_id = o.id
@@ -242,7 +247,7 @@ BEGIN
     AND m.user_id = p_user_id
     AND o.status = 'active'
     AND m.status = 'active'
-    AND u.status = 'active'
+    AND u.status = 'active';
   RETURN matched_user_id IS NOT NULL;
 END
 $function$;
