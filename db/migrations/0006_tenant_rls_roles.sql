@@ -38,18 +38,19 @@ GRANT USAGE ON SCHEMA public TO nova_api, nova_authn, nova_ca_worker, nova_rate_
 GRANT SELECT ON user_identities, users, memberships, organizations TO nova_authn;
 GRANT SELECT ON organizations, memberships TO nova_api;
 GRANT SELECT ON users TO nova_api;
-GRANT INSERT, SELECT, UPDATE, DELETE ON devices, device_keys,
-  device_enrollment_challenges, device_state_events,
-  organization_device_event_counters TO nova_api;
+GRANT SELECT, INSERT ON devices, device_keys TO nova_api;
+GRANT SELECT, INSERT, UPDATE ON device_enrollment_challenges TO nova_api;
+GRANT INSERT ON device_state_events TO nova_api;
+GRANT SELECT, INSERT, UPDATE ON organization_device_event_counters TO nova_api;
 GRANT INSERT ON device_certificate_issuance_jobs TO nova_api;
 GRANT SELECT, INSERT, UPDATE, DELETE ON api_rate_limit_buckets TO nova_rate_limiter;
 
 -- The CA worker operates from a cross-tenant outbox queue. It receives only
 -- the tables needed to claim jobs, issue certificates and activate devices.
 GRANT SELECT, UPDATE ON device_certificate_issuance_jobs TO nova_ca_worker;
-GRANT SELECT, INSERT, UPDATE ON device_certificates, devices, device_keys,
-  device_state_events, organization_device_event_counters,
-  device_enrollment_challenges TO nova_ca_worker;
+GRANT SELECT, INSERT ON device_certificates, device_state_events TO nova_ca_worker;
+GRANT SELECT, INSERT, UPDATE ON devices, device_keys,
+  device_enrollment_challenges, organization_device_event_counters TO nova_ca_worker;
 GRANT SELECT ON organizations, nodes, node_revocation_cursors TO nova_ca_worker;
 GRANT UPDATE ON node_revocation_cursors TO nova_ca_worker;
 
