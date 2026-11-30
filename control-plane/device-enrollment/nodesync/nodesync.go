@@ -89,6 +89,7 @@ func (s *Service) FetchEvents(ctx context.Context, principal Principal, limit in
 		return Batch{}, err
 	}
 	if batch.AfterSequence < 0 || batch.CurrentSequence < batch.AfterSequence ||
+		batch.OfferedThrough > batch.CurrentSequence ||
 		batch.OfferedThrough < batch.AfterSequence || len(batch.Events) > limit {
 		return Batch{}, ErrCursorGap
 	}
@@ -136,8 +137,8 @@ func validatePrincipal(principal Principal) error {
 	return nil
 }
 
-func IsFresh(lastAppliedAt *time.Time, now time.Time, maxAge time.Duration) bool {
-	if lastAppliedAt == nil || maxAge <= 0 || now.Before(*lastAppliedAt) {
+func IsFresh(lastAppliedAt *time.Time, lastSequence, currentSequence int64, now time.Time, maxAge time.Duration) bool {
+	if lastSequence < currentSequence || lastAppliedAt == nil || maxAge <= 0 || now.Before(*lastAppliedAt) {
 		return false
 	}
 	return now.Sub(*lastAppliedAt) <= maxAge
