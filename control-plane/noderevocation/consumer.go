@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 )
 
 type EventReader interface { ReadAfter(context.Context,uint64,int) ([]Event,error) }
@@ -68,4 +69,21 @@ func (c *Consumer) RunOnce(ctx context.Context) (int,error) {
 		applied++
 	}
 	return applied,nil
+}
+
+ 
+// Run polls the durable outbox until cancellation. Any cursor gap or database
+// error terminates the loop so the process can fail readiness and alert rather
+// than silently continue with stale authorization state.
+func (c *Consumer) Run(ctx context.Context, interval time.Duration) error {
+	if interval<=0 { interval=500*time.Millisecond }
+	ticker:=time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		if _,err:=c.RunOnce(ctx); err!=nil { return err }
+		select {
+		case <-ctx.Done(): return ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
