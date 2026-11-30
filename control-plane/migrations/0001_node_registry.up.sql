@@ -78,3 +78,20 @@ CREATE INDEX IF NOT EXISTS node_registry_audit_node_time_idx
 --   nova_control.node_certificate_issuers TO nova_node_auth;
 -- REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA nova_control
 --   FROM nova_node_auth;
+
+-- A node's tenant binding is immutable through normal application SQL.
+CREATE OR REPLACE FUNCTION nova_control.prevent_node_tenant_rebind()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.organization_id IS DISTINCT FROM OLD.organization_id THEN
+        RAISE EXCEPTION 'node organization binding is immutable'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS nodes_immutable_organization ON nova_control.nodes;
+CREATE TRIGGER nodes_immutable_organization
+BEFORE UPDATE OF organization_id ON nova_control.nodes
+FOR EACH ROW EXECUTE FUNCTION nova_control.prevent_node_tenant_rebind();
