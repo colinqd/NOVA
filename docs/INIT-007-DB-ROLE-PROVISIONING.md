@@ -66,3 +66,24 @@ Do not share a pool across roles. Tenant Store and limiter operations set transa
 ## Rollout gate
 
 Do not switch production services until the restricted-role integration suite passes in the target environment, login-role memberships are audited, connection pools are separate, and database logs confirm application queries are not running as the migration owner.
+
+## Rate-limit cleanup worker
+
+Build and run the standalone worker from the Go module directory:
+
+```sh
+go build -o nova-rate-limit-cleaner ./cmd/rate-limit-cleaner
+./nova-rate-limit-cleaner
+```
+
+Required secret:
+- NOVA_RATE_LIMIT_MAINTENANCE_DATABASE_URL: DSN for the dedicated maintenance LOGIN principal, which must inherit only nova_rate_limit_maintenance.
+
+Optional settings:
+- NOVA_RATE_LIMIT_CLEANUP_BATCH_SIZE: default 500, range 1-10000.
+- NOVA_RATE_LIMIT_CLEANUP_MAX_BATCHES: default 20, range 1-100.
+- NOVA_RATE_LIMIT_CLEANUP_INTERVAL: default 5m, range 1s-24h.
+
+The worker verifies at startup that its effective database role inherits nova_rate_limit_maintenance and is neither SUPERUSER nor BYPASSRLS. It emits JSON logs with per-run deleted_buckets counts. SIGTERM/SIGINT triggers graceful shutdown. A database error terminates the process with a non-zero exit so the supervisor can restart it.
+
+Deploy one replica per database initially. Keep the maintenance DSN separate from API and rate-limiter DSNs. Do not set the maintenance login as table owner or grant it any other runtime group.
