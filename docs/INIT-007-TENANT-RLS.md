@@ -12,6 +12,7 @@ Migration 0006 creates four NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOIN
 | nova_authn | Authentication resolver | Read-only active identity, user and membership lookup |
 | nova_ca_worker | Certificate worker | Cross-tenant outbox and issuance tables only |
 | nova_rate_limiter | Distributed limiter | Caller-scoped rate-limit buckets only |
+| nova_authn_guard | Definer guard | NOLOGIN function owner; row-locking authorization checks only |
 
 Production deployment must provision separate LOGIN principals, store credentials outside source control, and grant each principal membership in exactly one group. Do not make a runtime principal the owner of application tables. Do not grant SUPERUSER, BYPASSRLS, CREATEROLE, CREATEDB or broad role memberships.
 
@@ -32,7 +33,7 @@ The settings are trusted application context, not an authentication mechanism. T
 RLS is enabled and forced for users, organizations, memberships, OIDC identities, devices, keys, enrollment challenges, issuance jobs, certificates, event counters/events, revocation cursors, policies, usage, audit, subscriptions and rate-limit buckets.
 
 - API: organization-scoped data, with user self-read on users.
-- AuthN: read-only active issuer/subject mappings, active users, memberships and organizations to resolve identity before the API transaction.
+- AuthN: EXECUTE-only access to a SECURITY DEFINER resolver; the NOLOGIN guard owner performs active identity/membership checks with row locks. AuthN cannot directly read identity/user/membership tables.
 - CA Worker: intentional cross-tenant queue/issuance access, using a separate credential.
 - Rate limiter: only the exact organization/user bucket selected by transaction-local context.
 - Outbox enqueue: API may insert jobs only when the referenced challenge belongs to the active tenant; API cannot read or claim jobs.
