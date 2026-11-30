@@ -5,10 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
-	"time"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/colinqd/NOVA/control-plane/device-enrollment/nodesync"
@@ -58,8 +59,29 @@ func nullableTime(value pgtype.Timestamptz) *time.Time {
 	return &result
 }
 
+func mapNodeSyncDatabaseError(err error) error {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return err
+	}
+	switch pgErr.Code {
+	case "42501":
+		return nodesync.ErrNodeUnauthorized
+	case "P0001":
+		return nodesync.ErrAckNotOffered
+	case "P0002":
+		return nodesync.ErrCursorGap
+	case "P0003":
+		return nodesync.ErrCursorRegression
+	case "P0004":
+		return nodesync.ErrCursorAhead
+	default:
+		return err
+	}
+}
+
 // FetchEvents returns one contiguous event page and records the highest
-// sequence offered to this node. Cursor locking serializes fetch and ack.
+// sequence offered to this node through guarded database functions.
 func (s *PostgresNodeSyncStore) FetchEvents(ctx context.Context, principal nodesync.Principal, limit int) (nodesync.Batch, error) {
 	if limit < 1 || limit > nodesync.MaxPageSize {
 		return nodesync.Batch{}, nodesync.ErrInvalidRequest
@@ -72,34 +94,18 @@ func (s *PostgresNodeSyncStore) FetchEvents(ctx context.Context, principal nodes
 
 	var lastSequence, offeredSequence, currentSequence int64
 	var lastApplied pgtype.Timestamptz
-	var fresh bool
+	var stale bool
 	err = tx.QueryRow(ctx, `
-SELECT c.last_sequence, c.offered_sequence, c.last_applied_at,
-       COALESCE(ec.last_sequence, 0),
-       (c.last_sequence = COALESCE(ec.last_sequence, 0)
-         AND c.last_applied_at IS NOT NULL
-         AND c.last_applied_at >= clock_timestamp() - interval '5 minutes')
-FROM public.nodes AS n
-JOIN public.organizations AS o ON o.id = $2
-JOIN public.node_revocation_cursors AS c
-  ON c.node_id = n.id AND c.organization_id = o.id
-LEFT JOIN public.organization_device_event_counters AS ec
-  ON ec.organization_id = o.id
-WHERE n.id = $1
-  AND n.status = 'active'
-  AND o.status = 'active'
-FOR UPDATE OF c
+SELECT last_sequence, offered_sequence, current_sequence, last_applied_at, stale
+FROM public.nova_lock_node_revocation_cursor($1, $2)
 `, principal.NodeID, principal.OrganizationID).Scan(
-		&lastSequence, &offeredSequence, &lastApplied, &currentSequence, &fresh,
+		&lastSequence, &offeredSequence, &currentSequence, &lastApplied, &stale,
 	)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nodesync.Batch{}, nodesync.ErrNodeUnauthorized
-	}
 	if err != nil {
-		return nodesync.Batch{}, fmt.Errorf("load node revocation cursor: %w", err)
-	}
-	if lastSequence > currentSequence {
-		return nodesync.Batch{}, nodesync.ErrCursorAhead
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nodesync.Batch{}, nodesync.ErrNodeUnauthorized
+		}
+		return nodesync.Batch{}, fmt.Errorf("lock node revocation cursor: %w", mapNodeSyncDatabaseError(err))
 	}
 
 	rows, err := tx.Query(ctx, `
@@ -113,7 +119,7 @@ ORDER BY sequence
 LIMIT $4
 `, principal.OrganizationID, lastSequence, currentSequence, limit+1)
 	if err != nil {
-		return nodesync.Batch{}, fmt.Errorf("query node revocation events: %w", err)
+		return nodesync.Batch{}, fmt.Errorf("query node revocation events: %w", mapNodeSyncDatabaseError(err))
 	}
 
 	events := make([]nodesync.Event, 0, limit+1)
@@ -159,13 +165,9 @@ LIMIT $4
 		offeredThrough = events[len(events)-1].Sequence
 		if offeredThrough > offeredSequence {
 			if _, err := tx.Exec(ctx, `
-UPDATE public.node_revocation_cursors
-SET offered_sequence = $3,
-    offered_at = clock_timestamp(),
-    updated_at = clock_timestamp()
-WHERE node_id = $1 AND organization_id = $2
+SELECT public.nova_offer_node_revocation_events($1, $2, $3)
 `, principal.NodeID, principal.OrganizationID, offeredThrough); err != nil {
-				return nodesync.Batch{}, fmt.Errorf("record offered node event sequence: %w", err)
+				return nodesync.Batch{}, fmt.Errorf("record offered node event sequence: %w", mapNodeSyncDatabaseError(err))
 			}
 		}
 	}
@@ -175,7 +177,7 @@ WHERE node_id = $1 AND organization_id = $2
 		CurrentSequence: currentSequence,
 		OfferedThrough: offeredThrough,
 		HasMore: hasMore,
-		Stale: !fresh,
+		Stale: stale,
 		LastAppliedAt: nullableTime(lastApplied),
 		Events: events,
 	}
@@ -185,9 +187,9 @@ WHERE node_id = $1 AND organization_id = $2
 	return batch, nil
 }
 
-// AcknowledgeEvents advances the node cursor only through a previously
-// offered, contiguous event sequence. Equal-sequence acknowledgements refresh
-// the heartbeat without skipping any events.
+// AcknowledgeEvents advances only through a previously offered, contiguous
+// event sequence. The database function owns cursor mutation and validates
+// both the offered bound and every intervening sequence.
 func (s *PostgresNodeSyncStore) AcknowledgeEvents(ctx context.Context, principal nodesync.Principal, throughSequence int64) (nodesync.Cursor, error) {
 	if throughSequence < 0 {
 		return nodesync.Cursor{}, nodesync.ErrInvalidRequest
@@ -198,74 +200,21 @@ func (s *PostgresNodeSyncStore) AcknowledgeEvents(ctx context.Context, principal
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
-	var lastSequence, offeredSequence, currentSequence int64
-	err = tx.QueryRow(ctx, `
-SELECT c.last_sequence, c.offered_sequence, COALESCE(ec.last_sequence, 0)
-FROM public.nodes AS n
-JOIN public.organizations AS o ON o.id = $2
-JOIN public.node_revocation_cursors AS c
-  ON c.node_id = n.id AND c.organization_id = o.id
-LEFT JOIN public.organization_device_event_counters AS ec
-  ON ec.organization_id = o.id
-WHERE n.id = $1
-  AND n.status = 'active'
-  AND o.status = 'active'
-FOR UPDATE OF c
-`, principal.NodeID, principal.OrganizationID).Scan(
-		&lastSequence, &offeredSequence, &currentSequence,
-	)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nodesync.Cursor{}, nodesync.ErrNodeUnauthorized
-	}
-	if err != nil {
-		return nodesync.Cursor{}, fmt.Errorf("load node cursor for acknowledgement: %w", err)
-	}
-	if throughSequence < lastSequence {
-		return nodesync.Cursor{}, nodesync.ErrCursorRegression
-	}
-	if throughSequence > offeredSequence {
-		return nodesync.Cursor{}, nodesync.ErrAckNotOffered
-	}
-	if throughSequence > currentSequence {
-		return nodesync.Cursor{}, nodesync.ErrCursorAhead
-	}
-	if throughSequence > lastSequence {
-		var count int64
-		err := tx.QueryRow(ctx, `
-SELECT count(*)
-FROM public.device_state_events
-WHERE organization_id = $1
-  AND sequence > $2
-  AND sequence <= $3
-`, principal.OrganizationID, lastSequence, throughSequence).Scan(&count)
-		if err != nil {
-			return nodesync.Cursor{}, fmt.Errorf("verify acknowledged event range: %w", err)
-		}
-		if count != throughSequence-lastSequence {
-			return nodesync.Cursor{}, nodesync.ErrCursorGap
-		}
-	}
-
-	var updated nodesync.Cursor
+	var cursor nodesync.Cursor
 	var lastApplied pgtype.Timestamptz
 	err = tx.QueryRow(ctx, `
-UPDATE public.node_revocation_cursors
-SET last_sequence = $3,
-    last_applied_at = clock_timestamp(),
-    updated_at = clock_timestamp()
-WHERE node_id = $1 AND organization_id = $2
-RETURNING last_sequence, offered_sequence, last_applied_at
+SELECT last_sequence, offered_sequence, current_sequence, last_applied_at, stale
+FROM public.nova_ack_node_revocation_events($1, $2, $3)
 `, principal.NodeID, principal.OrganizationID, throughSequence).Scan(
-		&updated.LastSequence, &updated.OfferedSequence, &lastApplied,
+		&cursor.LastSequence, &cursor.OfferedSequence, &cursor.CurrentSequence,
+		&lastApplied, &cursor.Stale,
 	)
 	if err != nil {
-		return nodesync.Cursor{}, fmt.Errorf("advance node revocation cursor: %w", err)
+		return nodesync.Cursor{}, fmt.Errorf("acknowledge node revocation events: %w", mapNodeSyncDatabaseError(err))
 	}
-	updated.CurrentSequence = currentSequence
-	updated.LastAppliedAt = nullableTime(lastApplied)
-	updated.Stale = throughSequence < currentSequence
+	cursor.LastAppliedAt = nullableTime(lastApplied)
 	if err := tx.Commit(ctx); err != nil {
 		return nodesync.Cursor{}, fmt.Errorf("commit node event acknowledgement: %w", err)
 	}
-	return updated, nil
+	return cursor, nil
 }
