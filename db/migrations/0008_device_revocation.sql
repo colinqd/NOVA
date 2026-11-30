@@ -125,10 +125,11 @@ BEGIN
     RAISE EXCEPTION 'tenant principal context mismatch' USING ERRCODE = '42501';
   END IF;
 
-  IF p_reason_code NOT IN ('user_requested', 'lost_device', 'admin_action',
-                           'suspected_compromise', 'account_recovery')
-     OR length(p_request_id) NOT BETWEEN 1 AND 128
-     OR length(p_idempotency_key) NOT BETWEEN 1 AND 128 THEN
+  IF p_reason_code IS NULL
+     OR p_reason_code NOT IN ('user_requested', 'lost_device', 'admin_action',
+                              'suspected_compromise', 'account_recovery')
+     OR p_request_id IS NULL OR length(p_request_id) NOT BETWEEN 1 AND 128
+     OR p_idempotency_key IS NULL OR length(p_idempotency_key) NOT BETWEEN 1 AND 128 THEN
     RAISE EXCEPTION 'invalid revocation request' USING ERRCODE = '22023';
   END IF;
 
