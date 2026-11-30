@@ -195,6 +195,7 @@ func (s *Service) Rotate(ctx context.Context, nodeID, presentedSerial, presented
 		fmt.Sprintf(`{"previous_certificate_id":"%s","previous_fingerprint":"%s","new_fingerprint":"%s","overlap_until":"%s"}`,
 			oldCertID, oldFingerprint, fingerprintHex, overlapUntil.Format(time.RFC3339Nano)))
 	if err != nil { return RotationResult{}, fmt.Errorf("nodelifecycle: audit rotation: %w", err) }
+	if err := appendOutbox(ctx, tx, nodeID, organizationID, "certificate_rotated", fmt.Sprintf(`{"certificate_id":"%s","fingerprint":"%s"}`, newCertID, fingerprintHex)); err != nil { return RotationResult{}, err }
 
 	if err := tx.Commit(); err != nil { return RotationResult{}, fmt.Errorf("nodelifecycle: commit rotation: %w", err) }
 	return RotationResult{NodeID:nodeID, OrganizationID:organizationID, PreviousCertificateID:oldCertID,
@@ -227,6 +228,7 @@ func (s *Service) ResumeNode(ctx context.Context, nodeID, actorID, correlationID
 	if err != nil || !hasValidCert { return errors.New("nodelifecycle: cannot resume without a valid active certificate") }
 	if err := updateNodeState(ctx, tx, nodeID, "suspended", "active"); err != nil { return err }
 	if err := appendAudit(ctx, tx, nodeID, org, "node_resumed", actorID, correlationID, "{}"); err != nil { return err }
+	if err := appendOutbox(ctx, tx, nodeID, org, "node_resumed", "{}"); err != nil { return err }
 	if err := tx.Commit(); err != nil { return fmt.Errorf("nodelifecycle: commit resume: %w", err) }
 	return nil
 }
@@ -254,6 +256,7 @@ func (s *Service) RevokeNode(ctx context.Context, nodeID, actorID, correlationID
 	if err != nil { return fmt.Errorf("nodelifecycle: revoke outstanding enrollment tokens: %w", err) }
 	details := fmt.Sprintf(`{"reason":"%s"}`, escapeJSON(reason))
 	if err := appendAudit(ctx, tx, nodeID, org, "node_revoked", actorID, correlationID, details); err != nil { return err }
+	if err := appendOutbox(ctx, tx, nodeID, org, "node_revoked", details); err != nil { return err }
 	if err := tx.Commit(); err != nil { return fmt.Errorf("nodelifecycle: commit revoke: %w", err) }
 	return nil
 }
@@ -280,6 +283,7 @@ func (s *Service) RevokeCertificate(ctx context.Context, nodeID, serial, fingerp
 	if err != nil { return fmt.Errorf("nodelifecycle: revoke certificate: %w", err) }
 	details := fmt.Sprintf(`{"reason":"%s","fingerprint":"%s"}`, escapeJSON(reason), strings.ToLower(fingerprint))
 	if err := appendAudit(ctx, tx, nodeID, org, "certificate_revoked", actorID, correlationID, details); err != nil { return err }
+	if err := appendOutbox(ctx, tx, nodeID, org, "certificate_revoked", details); err != nil { return err }
 	if err := tx.Commit(); err != nil { return fmt.Errorf("nodelifecycle: commit certificate revoke: %w", err) }
 	return nil
 }
@@ -297,6 +301,7 @@ func (s *Service) transitionNode(ctx context.Context, nodeID, from, to, actorID,
 	if state != from { return ErrInvalidState }
 	if err := updateNodeState(ctx, tx, nodeID, from, to); err != nil { return err }
 	if err := appendAudit(ctx, tx, nodeID, org, action, actorID, correlationID, "{}"); err != nil { return err }
+	if action == "node_suspended" { if err := appendOutbox(ctx, tx, nodeID, org, action, "{}"); err != nil { return err } }
 	if err := tx.Commit(); err != nil { return fmt.Errorf("nodelifecycle: commit transition: %w", err) }
 	return nil
 }
@@ -311,6 +316,15 @@ func updateNodeState(ctx context.Context, tx executor, nodeID, from, to string) 
 	if err != nil { return fmt.Errorf("nodelifecycle: update node state: %w", err) }
 	n, err := res.RowsAffected()
 	if err != nil || n != 1 { return ErrInvalidState }
+	return nil
+}
+func appendOutbox(ctx context.Context, tx executor, nodeID, org, eventType, payload string) error {
+	eventID, err := newUUID()
+	if err != nil { return err }
+	_, err = tx.ExecContext(ctx, `INSERT INTO nova_control.node_revocation_outbox
+		(event_id, node_id, organization_id, event_type, payload)
+		VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb)`, eventID, nodeID, org, eventType, payload)
+	if err != nil { return fmt.Errorf("nodelifecycle: append revocation outbox event: %w", err) }
 	return nil
 }
 func appendAudit(ctx context.Context, tx executor, nodeID, org, action, actor, correlation, details string) error {
