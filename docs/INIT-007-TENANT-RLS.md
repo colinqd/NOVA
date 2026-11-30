@@ -32,7 +32,7 @@ The settings are trusted application context, not an authentication mechanism. T
 
 RLS is enabled and forced for users, organizations, memberships, OIDC identities, devices, keys, enrollment challenges, issuance jobs, certificates, event counters/events, revocation cursors, policies, usage, audit, subscriptions and rate-limit buckets.
 
-- API: organization-scoped data, with user self-read on users.
+- API: organization-scoped enrollment data; authorization status is checked through a constrained SECURITY DEFINER function.
 - AuthN: EXECUTE-only access to a SECURITY DEFINER resolver; the NOLOGIN guard owner performs active identity/membership checks without granting table access to runtime services. AuthN cannot directly read identity/user/membership tables.
 - CA Worker: intentional cross-tenant queue/issuance access, using a separate credential.
 - Rate limiter: only the exact organization/user bucket selected by transaction-local context.
@@ -42,11 +42,12 @@ Unclassified/global tables have no grants to these runtime roles.
 
 ## Validation
 
-`db/tests/0006_tenant_rls_smoke.sql` runs under four actual PostgreSQL roles and verifies:
+`db/tests/0006_tenant_rls_smoke.sql` runs under the API, AuthN, AuthN guard, CA worker, rate limiter and cleanup roles and verifies:
 - no API tenant context returns zero tenant devices;
 - tenant A cannot see or insert tenant B device rows;
 - AuthN can resolve active identities and memberships but is read-only;
 - the limiter can write only its own tenant/user bucket;
+- the cleanup role can see/delete expired buckets but cannot see live counters;
 - CA worker can see cross-tenant devices as an explicit worker privilege;
 - all runtime roles are NOLOGIN and have no privileged PostgreSQL attributes.
 
@@ -57,4 +58,4 @@ Unclassified/global tables have no grants to these runtime roles.
 - Define explicit revocation-vs-in-flight-request semantics; the read-only AuthN resolver does not take row locks.
 - Add production role provisioning/rotation runbook and verify role memberships in deployment.
 - Review every table/query grant and add RLS tests for new tenant tables in migrations.
-- Add RLS context reset/leak tests using a reused pooled connection.
+- Add an operational alert for missing tenant GUCs and unexpected migration-owner connections.
