@@ -116,6 +116,42 @@ END
 $authn$;
 RESET ROLE;
 
+-- Maintenance can inspect/delete expired buckets only, never live counters.
+INSERT INTO api_rate_limit_buckets
+  (organization_id, user_id, operation, window_start, request_count, expires_at)
+VALUES
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+   'aaaaaaaa-0000-4000-8000-000000000001',
+   'cleanup_expired', clock_timestamp() - interval '3 hours', 1, clock_timestamp() - interval '2 hours'),
+  ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+   'aaaaaaaa-0000-4000-8000-000000000001',
+   'cleanup_live', clock_timestamp(), 1, clock_timestamp() + interval '1 hour');
+
+SET ROLE nova_rate_limit_maintenance;
+DO $maintenance$
+BEGIN
+  IF (SELECT count(*) FROM api_rate_limit_buckets WHERE operation = 'cleanup_expired') <> 1 THEN
+    RAISE EXCEPTION 'maintenance role cannot see expired bucket';
+  END IF;
+  IF (SELECT count(*) FROM api_rate_limit_buckets WHERE operation = 'cleanup_live') <> 0 THEN
+    RAISE EXCEPTION 'maintenance role can see live bucket';
+  END IF;
+  DELETE FROM api_rate_limit_buckets WHERE operation IN ('cleanup_expired', 'cleanup_live');
+END
+$maintenance$;
+RESET ROLE;
+
+DO $maintenance_check$
+BEGIN
+  IF EXISTS (SELECT 1 FROM api_rate_limit_buckets WHERE operation = 'cleanup_expired') THEN
+    RAISE EXCEPTION 'maintenance role failed to delete expired bucket';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM api_rate_limit_buckets WHERE operation = 'cleanup_live') THEN
+    RAISE EXCEPTION 'maintenance role deleted a live bucket';
+  END IF;
+END
+$maintenance_check$;
+
 -- The rate limiter can access only the current organization/user bucket.
 SET ROLE nova_rate_limiter;
 BEGIN;
@@ -165,14 +201,14 @@ DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_roles
-    WHERE rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter', 'nova_authn_guard')
+    WHERE rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter', 'nova_authn_guard', 'nova_rate_limit_maintenance')
       AND (rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole)
   ) THEN
     RAISE EXCEPTION 'runtime role has a privileged PostgreSQL attribute';
   END IF;
   IF EXISTS (
     SELECT 1 FROM pg_roles
-    WHERE rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter')
+    WHERE rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter', 'nova_rate_limit_maintenance')
       AND rolcanlogin
   ) THEN
     RAISE EXCEPTION 'runtime group role must not have LOGIN';
