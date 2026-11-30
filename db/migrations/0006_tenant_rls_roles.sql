@@ -221,7 +221,8 @@ REVOKE ALL ON FUNCTION public.nova_resolve_oidc_principal(TEXT, TEXT, UUID) FROM
 GRANT EXECUTE ON FUNCTION public.nova_resolve_oidc_principal(TEXT, TEXT, UUID) TO nova_authn;
 
 CREATE OR REPLACE FUNCTION public.nova_assert_active_principal(
-  p_organization_id UUID, p_user_id UUID
+  p_organization_id UUID, p_user_id UUID,
+  p_context_organization_id UUID, p_context_user_id UUID
 )
 RETURNS BOOLEAN
 LANGUAGE plpgsql
@@ -246,9 +247,9 @@ BEGIN
 END
 $function$;
 
-ALTER FUNCTION public.nova_assert_active_principal(UUID, UUID) OWNER TO nova_authn_guard;
-REVOKE ALL ON FUNCTION public.nova_assert_active_principal(UUID, UUID) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.nova_assert_active_principal(UUID, UUID) TO nova_api;
+ALTER FUNCTION public.nova_assert_active_principal(UUID, UUID, UUID, UUID) OWNER TO nova_authn_guard;
+REVOKE ALL ON FUNCTION public.nova_assert_active_principal(UUID, UUID, UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.nova_assert_active_principal(UUID, UUID, UUID, UUID) TO nova_api;
 REVOKE CREATE ON SCHEMA public FROM nova_authn_guard;
 
 -- Explicitly document that unclassified global tables have no runtime grants.
@@ -261,6 +262,6 @@ COMMENT ON ROLE nova_ca_worker IS
 COMMENT ON ROLE nova_rate_limiter IS
   'NOLOGIN rate limiter group; may access only the caller-scoped rate bucket rows.';
 COMMENT ON ROLE nova_authn_guard IS
-  'NOLOGIN SECURITY DEFINER function owner for row-locking identity and membership checks; never grant membership to runtime logins.';
+  'NOLOGIN SECURITY DEFINER function owner for active identity and membership checks; never grant membership to runtime logins.';
 
 COMMIT;
