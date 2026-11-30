@@ -31,7 +31,7 @@ func (o *Outbox) Claim(ctx context.Context, worker string, lease time.Duration) 
 	var ev Event
 	err=tx.QueryRowContext(ctx,`WITH candidate AS (
 		SELECT sequence_id FROM nova_control.node_revocation_outbox
-		WHERE published_at IS NULL AND available_at <= CURRENT_TIMESTAMP
+		WHERE published_at IS NULL
 		ORDER BY sequence_id
 		LIMIT 1 FOR UPDATE
 	)
@@ -40,6 +40,7 @@ func (o *Outbox) Claim(ctx context.Context, worker string, lease time.Duration) 
 	    attempts=attempts+1
 	FROM candidate c
 	WHERE o.sequence_id=c.sequence_id
+	  AND o.available_at <= CURRENT_TIMESTAMP
 	  AND (o.lease_until IS NULL OR o.lease_until < CURRENT_TIMESTAMP)
 	RETURNING o.sequence_id,o.event_id::text,o.node_id::text,o.organization_id::text,
 	          o.event_type,o.payload,o.occurred_at`,worker,lease.Seconds()).Scan(
