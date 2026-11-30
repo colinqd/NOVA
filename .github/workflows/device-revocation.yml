@@ -1,0 +1,87 @@
+name: Device revocation and PostgreSQL lifecycle
+
+on:
+  push:
+    branches: [feat/init-007-device-revocation]
+    paths:
+      - "control-plane/device-enrollment/**"
+      - "db/migrations/**"
+      - ".github/workflows/device-revocation.yml"
+  pull_request:
+    paths:
+      - "control-plane/device-enrollment/**"
+      - "db/migrations/**"
+      - ".github/workflows/device-revocation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  device-revocation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: nova
+          POSTGRES_PASSWORD: nova_test_only
+          POSTGRES_DB: nova_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nova -d nova_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: "1.26.0"
+          cache: true
+          cache-dependency-path: control-plane/device-enrollment/go.mod
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+      - name: Apply migrations 0001-0008
+        env:
+          PGPASSWORD: nova_test_only
+        run: |
+          psql --host 127.0.0.1 --username nova --dbname nova_test --set ON_ERROR_STOP=1 \
+            --file db/migrations/0001_core.sql \
+            --file db/migrations/0002_device_enrollment.sql \
+            --file db/migrations/0003_device_certificate_issuance_worker.sql \
+            --file db/migrations/0004_user_identities.sql \
+            --file db/migrations/0005_api_rate_limit_buckets.sql \
+            --file db/migrations/0006_tenant_rls_roles.sql \
+            --file db/migrations/0007_rate_limit_cleanup_role.sql \
+            --file db/migrations/0008_device_revocation.sql
+      - name: Resolve Go modules
+        working-directory: control-plane/device-enrollment
+        run: go mod tidy
+      - name: Verify formatting
+        working-directory: control-plane/device-enrollment
+        run: |
+          files="$(gofmt -l .)"
+          if [ -n "$files" ]; then
+            printf "Files requiring gofmt:\\n%s\\n" "$files"
+            gofmt -d $files
+            exit 1
+          fi
+      - name: Run restricted-role integration suite
+        working-directory: control-plane/device-enrollment
+        env:
+          NOVA_TEST_DATABASE_URL: postgres://nova:nova_test_only@127.0.0.1:5432/nova_test?sslmode=disable
+          NOVA_TEST_CA_WORKER: "1"
+          NOVA_TEST_OIDC_RESOLVER: "1"
+          NOVA_TEST_RATE_LIMITER: "1"
+          NOVA_TEST_RLS: "1"
+          NOVA_TEST_REVOCATION: "1"
+        run: go test -p 1 -race -count=1 ./...
+      - name: Vet
+        working-directory: control-plane/device-enrollment
+        run: go vet ./...

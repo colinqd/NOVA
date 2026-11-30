@@ -4,7 +4,7 @@ Status: database-role isolation and transaction-local tenant-context wiring impl
 
 ## Runtime role groups
 
-Migration 0006 creates four NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT, NOBYPASSRLS group roles:
+Migration 0006 creates four NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT, NOBYPASSRLS runtime group roles. Migration 0008 adds a fifth NOLOGIN function-owner guard, `nova_device_lifecycle_guard`, which is not a service login and must have no role members:
 
 | Role | Purpose | Boundary |
 |---|---|---|
@@ -12,6 +12,7 @@ Migration 0006 creates four NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOIN
 | nova_authn | Authentication resolver | Read-only active identity, user and membership lookup |
 | nova_ca_worker | Certificate worker | Cross-tenant outbox and issuance tables only |
 | nova_rate_limiter | Distributed limiter | Caller-scoped rate-limit buckets only |
+| nova_device_lifecycle_guard | SECURITY DEFINER function owner | Tenant-bound device revocation only; never a login or member of a runtime login |
 | nova_authn_guard | Definer guard | NOLOGIN function owner; row-locking authorization checks only |
 
 Production deployment must provision separate LOGIN principals, store credentials outside source control, and grant each principal membership in exactly one group. Do not make a runtime principal the owner of application tables. Do not grant SUPERUSER, BYPASSRLS, CREATEROLE, CREATEDB or broad role memberships.
@@ -37,6 +38,7 @@ RLS is enabled and forced for users, organizations, memberships, OIDC identities
 - CA Worker: intentional cross-tenant queue/issuance access, using a separate credential.
 - Rate limiter: only the exact organization/user bucket selected by transaction-local context.
 - Outbox enqueue: API may insert jobs only when the referenced challenge belongs to the active tenant; API cannot read or claim jobs.
+- Device revocation: API receives EXECUTE on `nova_revoke_device` only. The function owner can update device/key/certificate revocation fields, consume outstanding challenges, cancel issuance jobs and append the idempotent `device_revoked` event. The API role cannot directly update credential lifecycle rows or forge `device_revoked` events.
 
 Unclassified/global tables have no grants to these runtime roles.
 
@@ -55,7 +57,8 @@ Unclassified/global tables have no grants to these runtime roles.
 
 - Provision production LOGIN principals and grant each exactly one runtime group; keep credentials in the secret manager.
 - Validate restricted-role integration in the target environment and audit login memberships.
-- Define explicit revocation-vs-in-flight-request semantics; the read-only AuthN resolver does not take row locks.
+- Define explicit revocation-vs-in-flight-request semantics for authenticated HTTP requests; the read-only AuthN resolver does not take row locks.
 - Add production role provisioning/rotation runbook and verify role memberships in deployment.
 - Review every table/query grant and add RLS tests for new tenant tables in migrations.
 - Add an operational alert for missing tenant GUCs and unexpected migration-owner connections.
+- Node revocation-sync role, authenticated node identity, contiguous event acknowledgements and stale-state enforcement are not implemented yet.

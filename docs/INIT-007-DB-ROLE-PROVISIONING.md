@@ -4,8 +4,8 @@ This is a deployment runbook template, not an executable production credential f
 
 ## Preconditions
 
-- Apply migrations 0001-0006 with a dedicated migration identity that has the required CREATEROLE capability.
-- Confirm all runtime group roles exist and have NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT and NOBYPASSRLS.
+- Apply migrations 0001-0008 with a dedicated migration identity that has the required CREATEROLE capability.
+- Confirm all runtime group roles exist and have NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT and NOBYPASSRLS. The nova_device_lifecycle_guard is a SECURITY DEFINER function owner, not a runtime login group.
 - Never run application services using the migration owner or PostgreSQL superuser.
 - Keep LOGIN credentials in the deployment secret manager. Do not commit passwords, DSNs or secret values.
 
@@ -50,7 +50,19 @@ WHERE granted.rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate
 ORDER BY login_role, runtime_group;
 ```
 
-Expected: each login maps to exactly one runtime group; every login has all privileged attributes false; inherited runtime privileges are true.
+Expected: each login maps to exactly one runtime group; every login has all privileged attributes false; inherited runtime privileges are true. Separately verify the lifecycle guard is NOLOGIN/NOSUPERUSER/NOBYPASSRLS and has no LOGIN member:
+
+```sql
+SELECT rolname, rolcanlogin, rolsuper, rolbypassrls
+FROM pg_roles WHERE rolname = 'nova_device_lifecycle_guard';
+
+SELECT count(*) AS lifecycle_guard_members
+FROM pg_auth_members m
+JOIN pg_roles r ON r.oid = m.roleid
+WHERE r.rolname = 'nova_device_lifecycle_guard';
+```
+
+Both `rolcanlogin` and `rolsuper`/`rolbypassrls` must be false, and `lifecycle_guard_members` must be zero.
 
 ## Connection pool separation
 
@@ -61,7 +73,7 @@ Use separate DSNs and connection pools:
 - PostgreSQL rate limiter -> nova_rate_limiter_login
 - Expired-bucket cleanup -> nova_rate_limit_maintenance_login
 
-Do not share a pool across roles. Tenant Store and limiter operations set transaction-local nova.organization_id and nova.user_id values from a verified Principal. The CA worker intentionally has cross-tenant outbox visibility. The AuthN role can only execute the constrained active-identity resolver. The maintenance role can only see/delete expired rate-limit buckets.
+Do not share a pool across roles. Tenant Store and limiter operations set transaction-local nova.organization_id and nova.user_id values from a verified Principal. The CA worker intentionally has cross-tenant outbox visibility. The AuthN role can only execute the constrained active-identity resolver. The maintenance role can only see/delete expired rate-limit buckets. The lifecycle guard is a NOLOGIN SECURITY DEFINER function owner and must never receive a LOGIN principal; nova_api receives EXECUTE on the constrained revocation function but no direct credential-status UPDATE grants.
 
 ## Rollout gate
 
