@@ -137,8 +137,9 @@ type recordingSessions struct {
 }
 func (s *recordingSessions) Register(parent context.Context,nodeID,serial string)(context.Context,func(),error) {
 	s.nodeID=nodeID; s.serial=serial
-	s.ctx,cancel:=context.WithCancel(parent)
-	return s.ctx,func(){cancel();s.unregistered++},nil
+	ctx,cancel:=context.WithCancel(parent)
+	s.ctx=ctx
+	return ctx,func(){cancel();s.unregistered++},nil
 }
 
 func TestStreamInterceptorRegistersAuthenticatedSessionAndUnregisters(t *testing.T) {
@@ -171,3 +172,23 @@ func TestStreamInterceptorFailsClosedWhenSessionRegistrationFails(t *testing.T) 
 }
 type sessionRegistrarFunc func(context.Context,string,string)(context.Context,func(),error)
 func (f sessionRegistrarFunc) Register(ctx context.Context,nodeID,serial string)(context.Context,func(),error){return f(ctx,nodeID,serial)}
+
+type changingResolver struct { first,second NodeRecord; calls int }
+func (r *changingResolver) AuthorizeCertificate(_ context.Context,nodeID,serial,fp string)(NodeRecord,error){
+	r.calls++
+	if r.calls==1 { return r.first,nil }
+	return r.second,nil
+}
+func TestStreamInterceptorRechecksAuthorizationAfterRegistration(t *testing.T){
+	ctx,record:=fixture(t)
+	revoked:=record
+	revoked.State=NodeStateRevoked
+	resolver:=&changingResolver{first:record,second:revoked}
+	sessions:=&recordingSessions{}
+	called:=false
+	err:=StreamServerInterceptorWithSessions(resolver,sessions)(nil,&testServerStream{ctx:ctx},nil,func(any,grpc.ServerStream)error{called=true;return nil})
+	if status.Code(err)!=codes.Unauthenticated {t.Fatalf("got %v, want Unauthenticated",err)}
+	if called {t.Fatal("handler ran after authorization changed")}
+	if sessions.unregistered!=1 {t.Fatalf("session cleanup count=%d, want 1",sessions.unregistered)}
+	if resolver.calls!=2 {t.Fatalf("authorization lookups=%d, want 2",resolver.calls)}
+}
