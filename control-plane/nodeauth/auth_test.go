@@ -117,7 +117,7 @@ func TestTLSConfigRequiresDedicatedRootsAndTLS13(t *testing.T) {
 	p, _ := peer.FromContext(ctx)
 	state := p.AuthInfo.(credentials.TLSInfo).State
 	roots := x509.NewCertPool()
-	roots.AddCert(state.PeerCertificates[1])
+	roots.AddCert(state.VerifiedChains[0][1])
 	key, err := ecdsa.GenerateKey(elliptic.P256(),rand.Reader)
 	if err != nil { t.Fatal(err) }
 	serverCert := tls.Certificate{Certificate:[][]byte{[]byte("test-der")},PrivateKey:key}
