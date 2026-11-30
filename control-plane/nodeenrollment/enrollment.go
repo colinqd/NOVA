@@ -6,16 +6,14 @@ package nodeenrollment
 import (
 	"context"
 	"crypto/hmac"
+	"database/sql"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
-	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"math/big"
-	"net/url"
 	"strings"
 	"time"
 
@@ -54,7 +52,7 @@ func (h *HMACSHA256Hasher) Digest(token []byte) [32]byte {
 type Issuer interface { Issue(nodeID string, csrDER []byte, lifetime time.Duration) ([]byte, error) }
 
 type Service struct {
-	db DBTXBeginner
+	db *sql.DB
 	hasher TokenHasher
 	issuer Issuer
 	ca *x509.Certificate
@@ -62,18 +60,6 @@ type Service struct {
 	leafLifetime time.Duration
 	now func() time.Time
 }
-
-// DBTXBeginner is implemented by *sql.DB. The small interface keeps tests
-// independent of a particular PostgreSQL driver.
-type DBTXBeginner interface { BeginTx(context.Context, any) (Tx, error) }
-type Tx interface {
-	ExecContext(context.Context, string, ...any) (Result, error)
-	QueryRowContext(context.Context, string, ...any) Row
-	Commit() error
-	Rollback() error
-}
-type Result interface { RowsAffected() (int64, error) }
-type Row interface { Scan(...any) error }
 
 func New(db DBTXBeginner, hasher TokenHasher, issuer Issuer, ca *x509.Certificate, issuerID string, leafLifetime time.Duration) (*Service, error) {
 	if db == nil || hasher == nil || issuer == nil || ca == nil || issuerID == "" {
@@ -156,6 +142,27 @@ func (s *Service) Enroll(ctx context.Context, token, csrDER, idempotencyKey, act
 	if err != nil { return IssuedCertificate{}, fmt.Errorf("nodeenrollment: begin issuance transaction: %w", err) }
 	defer tx.Rollback()
 
+	csrHash := sha256.Sum256(csrDER)
+	// A committed response may have been lost. Return the exact prior public
+	// certificate only for the same token, idempotency key and CSR.
+	var priorNode, priorOrg, priorCertID string
+	var priorDER, priorDigest []byte
+	var priorCSRHash string
+	priorErr := tx.QueryRowContext(ctx, `SELECT i.node_id::text, i.organization_id::text, i.certificate_id::text,
+		i.certificate_der, t.token_digest, i.csr_sha256
+		FROM nova_control.node_enrollment_issuances i
+		JOIN nova_control.node_enrollment_tokens t ON t.token_id=i.token_id
+		WHERE i.idempotency_key=$1::uuid`, idempotencyKey).Scan(&priorNode, &priorOrg, &priorCertID, &priorDER, &priorDigest, &priorCSRHash)
+	if priorErr == nil {
+		if !hmac.Equal(priorDigest, digest[:]) || priorCSRHash != hex.EncodeToString(csrHash[:]) { return IssuedCertificate{}, ErrIdempotencyConflict }
+		leaf, parseErr := x509.ParseCertificate(priorDER); if parseErr != nil { return IssuedCertificate{}, errors.New("nodeenrollment: stored idempotent certificate is corrupt") }
+		if err := tx.Commit(); err != nil { return IssuedCertificate{}, fmt.Errorf("nodeenrollment: commit idempotent response: %w", err) }
+		fp := sha256.Sum256(priorDER)
+		return IssuedCertificate{NodeID:priorNode, OrganizationID:priorOrg, CertificateID:priorCertID, CertificateDER:priorDER,
+			SerialNumber:strings.ToLower(leaf.SerialNumber.Text(16)), FingerprintSHA256:hex.EncodeToString(fp[:]), NotBefore:leaf.NotBefore, NotAfter:leaf.NotAfter}, nil
+	}
+	if !errors.Is(priorErr, sql.ErrNoRows) { return IssuedCertificate{}, fmt.Errorf("nodeenrollment: check idempotency key: %w", priorErr) }
+
 	var nodeID, organizationID, tokenID string
 	err = tx.QueryRowContext(ctx, `UPDATE nova_control.node_enrollment_tokens
 		SET consumed_at=CURRENT_TIMESTAMP
@@ -185,11 +192,17 @@ func (s *Service) Enroll(ctx context.Context, token, csrDER, idempotencyKey, act
 	}
 	certID, err := newUUID()
 	if err != nil { return IssuedCertificate{}, err }
+	issuanceID, err := newUUID()
+	if err != nil { return IssuedCertificate{}, err }
 	fingerprint := sha256.Sum256(der)
 	fingerprintHex := hex.EncodeToString(fingerprint[:])
 	serial := strings.ToLower(leaf.SerialNumber.Text(16))
 	now := s.now().UTC()
 
+	var issuerActive bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM nova_control.node_certificate_issuers
+		WHERE issuer_id=$1::uuid AND status='active' AND not_before <= CURRENT_TIMESTAMP AND not_after > CURRENT_TIMESTAMP)`, s.issuerID).Scan(&issuerActive)
+	if err != nil || !issuerActive { return IssuedCertificate{}, errors.New("nodeenrollment: configured certificate issuer is not active") }
 	_, err = tx.ExecContext(ctx, `INSERT INTO nova_control.node_certificates
 		(certificate_id, node_id, issuer_id, serial_number, sha256_fingerprint, status,
 		 not_before, not_after, issued_at, activated_at)
@@ -202,10 +215,10 @@ func (s *Service) Enroll(ctx context.Context, token, csrDER, idempotencyKey, act
 	if err != nil { return IssuedCertificate{}, fmt.Errorf("nodeenrollment: activate node: %w", err) }
 	_, err = tx.ExecContext(ctx, `INSERT INTO nova_control.node_enrollment_issuances
 		(issuance_id, idempotency_key, token_id, node_id, organization_id,
-		 certificate_id, certificate_sha256, serial_number, status, activated_at)
+		 certificate_id, certificate_sha256, certificate_der, csr_sha256, serial_number, status, activated_at)
 		VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid,
-		 $6::uuid, $7, $8, 'activated', $9)`,
-		newUUIDMust(), idempotencyKey, tokenID, nodeID, organizationID, certID, fingerprintHex, serial, now)
+		 $6::uuid, $7, $8, $9, $10, 'activated', $11)`,
+		issuanceID, idempotencyKey, tokenID, nodeID, organizationID, certID, fingerprintHex, der, hex.EncodeToString(csrHash[:]), serial, now)
 	if err != nil { return IssuedCertificate{}, fmt.Errorf("nodeenrollment: persist issuance: %w", err) }
 	_, err = tx.ExecContext(ctx, `INSERT INTO nova_control.node_registry_audit
 		(node_id, organization_id, action, certificate_id, actor_id, correlation_id, details)
@@ -226,9 +239,3 @@ func newUUID() (string, error) {
 	b[8] = (b[8] & 0x3f) | 0x80
 	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
-func newUUIDMust() string { id, err := newUUID(); if err != nil { panic(err) }; return id }
-
-// Keep imports and subject/URI types referenced by compile-time profile tests.
-var _ = pkix.Name{}
-var _ = big.NewInt
-var _ = url.URL{}
