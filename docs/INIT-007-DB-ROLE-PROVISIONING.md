@@ -1,0 +1,65 @@
+# INIT-007 — Runtime Database Role Provisioning
+
+This is a deployment runbook template, not an executable production credential file.
+
+## Preconditions
+
+- Apply migrations 0001-0006 with a dedicated migration identity that has the required CREATEROLE capability.
+- Confirm all runtime group roles exist and have NOLOGIN, NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOINHERIT and NOBYPASSRLS.
+- Never run application services using the migration owner or PostgreSQL superuser.
+- Keep LOGIN credentials in the deployment secret manager. Do not commit passwords, DSNs or secret values.
+
+## Create separate LOGIN principals
+
+Run once per environment, replacing role names only; set passwords interactively with psql's \\password command or provision them through the secret manager.
+
+```sql
+CREATE ROLE nova_api_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
+CREATE ROLE nova_authn_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
+CREATE ROLE nova_ca_worker_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
+CREATE ROLE nova_rate_limiter_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
+
+GRANT nova_api TO nova_api_login;
+GRANT nova_authn TO nova_authn_login;
+GRANT nova_ca_worker TO nova_ca_worker_login;
+GRANT nova_rate_limiter TO nova_rate_limiter_login;
+```
+
+Assign each credential to exactly one service. Do not grant one login principal multiple runtime groups. Do not grant runtime principals membership in migration, owner, backup or administrative roles.
+
+## Verification query
+
+Run as a database administrator after provisioning:
+
+```sql
+SELECT
+  member.rolname AS login_role,
+  granted.rolname AS runtime_group,
+  member.rolcanlogin,
+  member.rolsuper,
+  member.rolcreatedb,
+  member.rolcreaterole,
+  member.rolbypassrls,
+  pg_has_role(member.oid, granted.oid, 'USAGE') AS inherits_runtime_privileges
+FROM pg_auth_members membership
+JOIN pg_roles member ON member.oid = membership.member
+JOIN pg_roles granted ON granted.oid = membership.roleid
+WHERE granted.rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter')
+ORDER BY login_role, runtime_group;
+```
+
+Expected: each login maps to exactly one runtime group; every login has all privileged attributes false; inherited runtime privileges are true.
+
+## Connection pool separation
+
+Use separate DSNs and connection pools:
+- HTTP/API Store -> nova_api_login
+- OIDC resolver -> nova_authn_login
+- CA issuance worker -> nova_ca_worker_login
+- PostgreSQL rate limiter -> nova_rate_limiter_login
+
+Do not share a pool across roles. Tenant Store and limiter operations set transaction-local nova.organization_id and nova.user_id values from a verified Principal. The CA worker intentionally has cross-tenant outbox visibility. The AuthN role has read-only access to active identity/membership resolution.
+
+## Rollout gate
+
+Do not switch production services until the restricted-role integration suite passes in the target environment, login-role memberships are audited, connection pools are separate, and database logs confirm application queries are not running as the migration owner.
