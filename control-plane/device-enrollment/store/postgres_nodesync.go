@@ -173,13 +173,13 @@ SELECT public.nova_offer_node_revocation_events($1, $2, $3)
 	}
 
 	batch := nodesync.Batch{
-		AfterSequence: lastSequence,
+		AfterSequence:   lastSequence,
 		CurrentSequence: currentSequence,
-		OfferedThrough: offeredThrough,
-		HasMore: hasMore,
-		Stale: stale,
-		LastAppliedAt: nullableTime(lastApplied),
-		Events: events,
+		OfferedThrough:  offeredThrough,
+		HasMore:         hasMore,
+		Stale:           stale,
+		LastAppliedAt:   nullableTime(lastApplied),
+		Events:          events,
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nodesync.Batch{}, fmt.Errorf("commit node event fetch: %w", err)
