@@ -145,6 +145,71 @@ SELECT count(*) FROM deleted
 	return deleted, nil
 }
 
+
+type CleanupConfig struct {
+	BatchSize        int
+	MaxBatchesPerRun int
+	Interval         time.Duration
+}
+
+type CleanupRunner struct {
+	pool   *pgxpool.Pool
+	config CleanupConfig
+}
+
+func NewCleanupRunner(pool *pgxpool.Pool, config CleanupConfig) (*CleanupRunner, error) {
+	if pool == nil || config.BatchSize < 1 || config.BatchSize > maxCleanupBatchSize ||
+		config.MaxBatchesPerRun < 1 || config.MaxBatchesPerRun > 1000 ||
+		config.Interval < time.Second || config.Interval > 24*time.Hour {
+		return nil, ErrInvalidConfig
+	}
+	return &CleanupRunner{pool: pool, config: config}, nil
+}
+
+// RunOnce drains expired buckets in bounded batches. MaxBatchesPerRun caps
+// database work so a large backlog cannot monopolize the maintenance worker.
+func (r *CleanupRunner) RunOnce(ctx context.Context) (int, error) {
+	if r == nil || r.pool == nil {
+		return 0, ErrInvalidConfig
+	}
+	totalDeleted := 0
+	for batch := 0; batch < r.config.MaxBatchesPerRun; batch++ {
+		deleted, err := CleanupExpired(ctx, r.pool, r.config.BatchSize)
+		if err != nil {
+			return totalDeleted, err
+		}
+		totalDeleted += deleted
+		if deleted < r.config.BatchSize {
+			break
+		}
+	}
+	return totalDeleted, nil
+}
+
+// Run executes one cleanup immediately, then repeats at the configured
+// interval. It returns on database error so a process supervisor can restart
+// it; context cancellation is a normal shutdown.
+func (r *CleanupRunner) Run(ctx context.Context) error {
+	if r == nil || r.pool == nil {
+		return ErrInvalidConfig
+	}
+	ticker := time.NewTicker(r.config.Interval)
+	defer ticker.Stop()
+	for {
+		if ctx.Err() != nil {
+			return nil
+		}
+		if _, err := r.RunOnce(ctx); err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+	}
+}
+
 func validOperation(operation string) bool {
 	if len(operation) == 0 || len(operation) > 64 {
 		return false
