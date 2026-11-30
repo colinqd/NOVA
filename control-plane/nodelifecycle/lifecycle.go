@@ -120,7 +120,7 @@ func (s *Service) Rotate(ctx context.Context, nodeID, presentedSerial, presented
 	if nodeState != "active" { return RotationResult{}, ErrInvalidState }
 
 	var oldCertID, oldIssuerID, oldSerial, oldFingerprint string
-	err = tx.QueryRowContext(ctx, `SELECT certificate_id::text, issuer_id::text, serial_number, sha256_fingerprint
+	err = tx.QueryRowContext(ctx, `SELECT c.certificate_id::text, c.issuer_id::text, c.serial_number, c.sha256_fingerprint
 		FROM nova_control.node_certificates c
 		JOIN nova_control.node_certificate_issuers i ON i.issuer_id=c.issuer_id
 		WHERE c.node_id=$1::uuid AND lower(c.serial_number)=lower($2)
