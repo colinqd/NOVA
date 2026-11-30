@@ -1,6 +1,6 @@
 # INIT-007 — Distributed PostgreSQL Rate Limiting
 
-Status: shared fixed-window limiter prototype; thresholds are configurable and not yet production-tuned.
+Status: shared fixed-window limiter and bounded expired-bucket cleanup implemented; thresholds are configurable and not yet production-tuned.
 
 ## Keying and algorithm
 
@@ -27,12 +27,12 @@ These are conservative starting values for tests and must be tuned against expec
 
 ## Retention
 
-Each bucket expires one hour after the end of its window. Migration 0005 adds an expires_at index. A production deployment must run a bounded cleanup task deleting expired rows in small batches. Cleanup is not performed on the request path.
+Each bucket expires one hour after the end of its window. Migration 0005 adds an expires_at index. Migration 0007 adds a separate NOLOGIN maintenance group that can SELECT/DELETE only rows whose expires_at has passed. CleanupExpired deletes at most 10,000 rows per call using database time and a bounded CTE; it is not performed on the request path. Use one scheduled maintenance worker per database to avoid redundant concurrent cleanup work.
 
 ## Limitations and production gates
 
 - This is a per-user/per-tenant limiter, not an IP/global edge DDoS defense.
 - Add gateway-level IP and connection protection separately.
 - Tune limits and window lengths using telemetry before production.
-- Add cleanup worker and table retention monitoring.
-- Add RLS/least-privilege DB role review before production.
+- Schedule the cleanup worker and add table-retention/oldest-expired-bucket monitoring.
+- Validate the dedicated maintenance login and cleanup schedule in the target environment.

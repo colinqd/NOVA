@@ -112,6 +112,39 @@ RETURNING request_count
 	return count <= limit.MaxRequests, nil
 }
 
+const maxCleanupBatchSize = 10000
+
+// CleanupExpired removes at most batchSize expired buckets using database time.
+// The pool must use the dedicated nova_rate_limit_maintenance role. That role
+// has SELECT/DELETE access only to expired rows; it cannot inspect live counters
+// or increment/update rate-limit state.
+func CleanupExpired(ctx context.Context, pool *pgxpool.Pool, batchSize int) (int, error) {
+	if pool == nil || batchSize < 1 || batchSize > maxCleanupBatchSize {
+		return 0, ErrInvalidConfig
+	}
+	var deleted int
+	err := pool.QueryRow(ctx, `
+WITH expired AS (
+  SELECT ctid
+  FROM api_rate_limit_buckets
+  WHERE expires_at <= clock_timestamp()
+  ORDER BY expires_at
+  LIMIT $1
+),
+deleted AS (
+  DELETE FROM api_rate_limit_buckets AS bucket
+  USING expired
+  WHERE bucket.ctid = expired.ctid
+  RETURNING 1
+)
+SELECT count(*) FROM deleted
+`, batchSize).Scan(&deleted)
+	if err != nil {
+		return 0, fmt.Errorf("clean expired PostgreSQL rate-limit buckets: %w", err)
+	}
+	return deleted, nil
+}
+
 func validOperation(operation string) bool {
 	if len(operation) == 0 || len(operation) > 64 {
 		return false

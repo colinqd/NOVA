@@ -18,11 +18,13 @@ CREATE ROLE nova_api_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOB
 CREATE ROLE nova_authn_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
 CREATE ROLE nova_ca_worker_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
 CREATE ROLE nova_rate_limiter_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
+CREATE ROLE nova_rate_limit_maintenance_login LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT NOBYPASSRLS;
 
 GRANT nova_api TO nova_api_login;
 GRANT nova_authn TO nova_authn_login;
 GRANT nova_ca_worker TO nova_ca_worker_login;
 GRANT nova_rate_limiter TO nova_rate_limiter_login;
+GRANT nova_rate_limit_maintenance TO nova_rate_limit_maintenance_login;
 ```
 
 Assign each credential to exactly one service. Do not grant one login principal multiple runtime groups. Do not grant runtime principals membership in migration, owner, backup or administrative roles.
@@ -44,7 +46,7 @@ SELECT
 FROM pg_auth_members membership
 JOIN pg_roles member ON member.oid = membership.member
 JOIN pg_roles granted ON granted.oid = membership.roleid
-WHERE granted.rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter')
+WHERE granted.rolname IN ('nova_api', 'nova_authn', 'nova_ca_worker', 'nova_rate_limiter', 'nova_rate_limit_maintenance')
 ORDER BY login_role, runtime_group;
 ```
 
@@ -57,8 +59,9 @@ Use separate DSNs and connection pools:
 - OIDC resolver -> nova_authn_login
 - CA issuance worker -> nova_ca_worker_login
 - PostgreSQL rate limiter -> nova_rate_limiter_login
+- Expired-bucket cleanup -> nova_rate_limit_maintenance_login
 
-Do not share a pool across roles. Tenant Store and limiter operations set transaction-local nova.organization_id and nova.user_id values from a verified Principal. The CA worker intentionally has cross-tenant outbox visibility. The AuthN role has read-only access to active identity/membership resolution.
+Do not share a pool across roles. Tenant Store and limiter operations set transaction-local nova.organization_id and nova.user_id values from a verified Principal. The CA worker intentionally has cross-tenant outbox visibility. The AuthN role can only execute the constrained active-identity resolver. The maintenance role can only see/delete expired rate-limit buckets.
 
 ## Rollout gate
 
