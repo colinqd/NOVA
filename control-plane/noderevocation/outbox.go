@@ -32,7 +32,9 @@ func (o *Outbox) Claim(ctx context.Context, worker string, lease time.Duration) 
 		SELECT sequence_id FROM nova_control.node_revocation_outbox
 		WHERE published_at IS NULL
 		ORDER BY sequence_id
-		LIMIT 1 FOR UPDATE SKIP LOCKED
+		AND available_at <= CURRENT_TIMESTAMP
+		ORDER BY sequence_id
+		LIMIT 1 FOR UPDATE
 	)
 	UPDATE nova_control.node_revocation_outbox o
 	SET lease_owner=$1, lease_until=CURRENT_TIMESTAMP + ($2 * INTERVAL '1 second'),
