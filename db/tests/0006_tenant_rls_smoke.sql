@@ -19,7 +19,7 @@ INSERT INTO user_identities (user_id, issuer, subject, status) VALUES
 
 -- The NOLOGIN guard owner can see only active authorization rows.
 SET ROLE nova_authn_guard;
-DO $
+DO $guard$
 BEGIN
   IF (SELECT count(*) FROM public.organizations o
       JOIN public.memberships m ON m.organization_id = o.id
@@ -30,7 +30,7 @@ BEGIN
     RAISE EXCEPTION 'definer guard cannot see active tenant membership';
   END IF;
 END
-$;
+$guard$;
 RESET ROLE;
 
 -- API role: no tenant context sees no tenant rows.
