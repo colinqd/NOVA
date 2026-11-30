@@ -37,6 +37,22 @@ func TestNewPostgresLimiterValidatesConfiguration(t *testing.T) {
 	}
 }
 
+func TestCleanupExpiredValidatesBatchBounds(t *testing.T) {
+	if _, err := CleanupExpired(context.Background(), nil, 1); !errors.Is(err, ErrInvalidConfig) {
+		t.Fatalf("nil pool error=%v", err)
+	}
+	pool, err := pgxpool.New(context.Background(), "postgres://nova:nova@127.0.0.1:1/nova?sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	for _, batchSize := range []int{0, -1, maxCleanupBatchSize + 1} {
+		if _, err := CleanupExpired(context.Background(), pool, batchSize); !errors.Is(err, ErrInvalidConfig) {
+			t.Fatalf("batch size %d error=%v", batchSize, err)
+		}
+	}
+}
+
 func TestAllowRejectsUnknownOperationAndInvalidPrincipal(t *testing.T) {
 	pool, err := pgxpool.New(context.Background(), "postgres://nova:nova@127.0.0.1:1/nova?sslmode=disable")
 	if err != nil {
