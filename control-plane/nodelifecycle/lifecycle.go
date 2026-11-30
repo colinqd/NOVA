@@ -321,9 +321,14 @@ func updateNodeState(ctx context.Context, tx executor, nodeID, from, to string) 
 func appendOutbox(ctx context.Context, tx executor, nodeID, org, eventType, payload string) error {
 	eventID, err := newUUID()
 	if err != nil { return err }
+	var sequence uint64
+	if err = tx.QueryRowContext(ctx, `UPDATE nova_control.node_revocation_sequence
+		SET last_sequence_id=last_sequence_id+1 WHERE singleton=TRUE RETURNING last_sequence_id`).Scan(&sequence); err != nil {
+		return fmt.Errorf("nodelifecycle: allocate outbox sequence: %w", err)
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO nova_control.node_revocation_outbox
-		(event_id, node_id, organization_id, event_type, payload)
-		VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5::jsonb)`, eventID, nodeID, org, eventType, payload)
+		(sequence_id, event_id, node_id, organization_id, event_type, payload)
+		VALUES ($1, $2::uuid, $3::uuid, $4::uuid, $5, $6::jsonb)`, sequence, eventID, nodeID, org, eventType, payload)
 	if err != nil { return fmt.Errorf("nodelifecycle: append revocation outbox event: %w", err) }
 	return nil
 }
