@@ -181,6 +181,8 @@ CREATE POLICY rate_limits_tenant_limiter ON api_rate_limit_buckets
 
 -- A NOLOGIN SECURITY DEFINER guard owns the row-locking authorization
 -- checks. Runtime API/AuthN roles get EXECUTE only, not table UPDATE privileges.
+GRANT CREATE ON SCHEMA public TO nova_authn_guard;
+
 CREATE OR REPLACE FUNCTION public.nova_resolve_oidc_principal(
   p_issuer TEXT, p_subject TEXT, p_organization_id UUID
 )
@@ -243,6 +245,7 @@ $function$;
 ALTER FUNCTION public.nova_assert_active_principal(UUID, UUID) OWNER TO nova_authn_guard;
 REVOKE ALL ON FUNCTION public.nova_assert_active_principal(UUID, UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.nova_assert_active_principal(UUID, UUID) TO nova_api;
+REVOKE CREATE ON SCHEMA public FROM nova_authn_guard;
 
 -- Explicitly document that unclassified global tables have no runtime grants.
 COMMENT ON ROLE nova_api IS
