@@ -19,8 +19,8 @@ The node lifecycle service inserts events in the same PostgreSQL transaction as 
 
 SessionRegistry is process-local. It can cancel stream contexts in the same Control Plane process, but it is not cross-replica coordination. Every gRPC stream handler must register its authenticated node ID and certificate serial and use the returned context for the full stream lifetime. The event consumer must call ApplyToSessions after validating and applying each event.
 
-For multiple Control Plane replicas, deploy a shared event subscriber/broker or a durable database-polling consumer on every replica. Each replica needs its own consumer cursor and must apply events to its local sessions. Do not treat one process's in-memory registry as cluster-wide.
+For multiple Control Plane replicas, run one `Consumer` with a `SQLReader`, a `PersistentCursor`, and a local `SessionRegistry` on every replica. Give each replica a unique, stable consumer name. Each consumer polls the durable outbox history independently and applies each event to its own local sessions. The external broker publisher is optional for this local fan-out path. See `DEPLOYMENT.md` for startup and fail-closed behavior.
 
 ## Not included
 
-No HTTP/gRPC lifecycle API, administrator RBAC adapter, broker-specific publisher, production worker process/supervisor, active PostgreSQL integration test, migration runner, or cross-replica stream registry is included. The migration must be reviewed and tested against the target PostgreSQL version before deployment.
+No HTTP/gRPC lifecycle API, administrator RBAC adapter, production server composition root, active PostgreSQL integration test, migration runner, or deployment readiness integration is included. The per-replica consumer loop is provided but must be supervised by the host service. The migration must be reviewed and tested against the target PostgreSQL version before deployment.
