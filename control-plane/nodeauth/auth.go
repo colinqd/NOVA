@@ -134,14 +134,45 @@ type principalServerStream struct {
 
 func (s *principalServerStream) Context() context.Context { return s.ctx }
 
+// SessionRegistrar binds an authenticated stream to a process-local lifecycle
+// registry. Implementations must cancel the returned context when the node or
+// exact certificate is revoked/suspended.
+type SessionRegistrar interface {
+	Register(parent context.Context, nodeID, certificateSerial string) (context.Context, func(), error)
+}
+
+// StreamServerInterceptor preserves the original authentication-only behavior.
+// Use StreamServerInterceptorWithSessions in servers that enable revocation fan-out.
 func StreamServerInterceptor(resolver Resolver) grpc.StreamServerInterceptor {
+	return StreamServerInterceptorWithSessions(resolver, nil)
+}
+
+// StreamServerInterceptorWithSessions authenticates the peer certificate,
+// registers the stream using only the verified NodePrincipal, and guarantees
+// unregister on every handler exit. Registration failure is fail-closed.
+func StreamServerInterceptorWithSessions(resolver Resolver, sessions SessionRegistrar) grpc.StreamServerInterceptor {
 	return func(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		principal, err := authenticate(stream.Context(), resolver)
 		if err != nil { return err }
-		wrapped := &principalServerStream{
-			ServerStream: stream,
-			ctx: context.WithValue(stream.Context(), resolverKey{}, principal),
+		principalCtx := context.WithValue(stream.Context(), resolverKey{}, principal)
+		streamCtx := principalCtx
+		unregister := func() {}
+		if sessions != nil {
+			streamCtx, unregister, err = sessions.Register(principalCtx, principal.NodeID, principal.CertificateSerial)
+			if err != nil {
+				return status.Error(codes.Unavailable, "node session registration unavailable")
+			}
+			defer unregister()
+			// Close the authenticate/register race: a revocation may commit after
+			// the first lookup but before this session enters the local registry.
+			// Re-check after registration; a later revocation will now find this
+			// session and cancel it through the event consumer.
+			confirmed, confirmErr := authenticate(streamCtx, resolver)
+			if confirmErr != nil || confirmed != principal {
+				return status.Error(codes.Unauthenticated, "node authorization changed during stream setup")
+			}
 		}
+		wrapped := &principalServerStream{ServerStream: stream, ctx: streamCtx}
 		return handler(srv, wrapped)
 	}
 }

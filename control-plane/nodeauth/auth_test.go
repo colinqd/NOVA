@@ -128,3 +128,67 @@ func TestTLSConfigRequiresDedicatedRootsAndTLS13(t *testing.T) {
 	if cfg.MinVersion != tls.VersionTLS13 || cfg.MaxVersion != tls.VersionTLS13 || cfg.ClientAuth != tls.RequireAndVerifyClientCert { t.Fatalf("unexpected TLS policy: %+v",cfg) }
 	if len(cfg.NextProtos)!=1 || cfg.NextProtos[0]!="h2" { t.Fatalf("unexpected ALPN: %v",cfg.NextProtos) }
 }
+
+type recordingSessions struct {
+	ctx context.Context
+	unregistered int
+	nodeID string
+	serial string
+}
+func (s *recordingSessions) Register(parent context.Context,nodeID,serial string)(context.Context,func(),error) {
+	s.nodeID=nodeID; s.serial=serial
+	ctx,cancel:=context.WithCancel(parent)
+	s.ctx=ctx
+	return ctx,func(){cancel();s.unregistered++},nil
+}
+
+func TestStreamInterceptorRegistersAuthenticatedSessionAndUnregisters(t *testing.T) {
+	ctx,record:=fixture(t)
+	resolver:=&fakeResolver{record:record}
+	sessions:=&recordingSessions{}
+	stream:=&testServerStream{ctx:ctx}
+	called:=false
+	err:=StreamServerInterceptorWithSessions(resolver,sessions)(nil,stream,&grpc.StreamServerInfo{FullMethod:"/nova.node.v1.NodeControl/Connect"},func(_ any,wrapped grpc.ServerStream)error{
+		called=true
+		p,ok:=PrincipalFromContext(wrapped.Context())
+		if !ok || p.NodeID!=record.NodeID || p.CertificateSerial!=record.CertificateSerial { t.Fatalf("wrong principal: %+v, %v",p,ok) }
+		if sessions.nodeID!=record.NodeID || sessions.serial!=record.CertificateSerial { t.Fatalf("registry received untrusted identity: %q %q",sessions.nodeID,sessions.serial) }
+		select { case <-wrapped.Context().Done(): t.Fatal("session unexpectedly cancelled"); default: }
+		return nil
+	})
+	if err!=nil { t.Fatal(err) }
+	if !called { t.Fatal("stream handler was not called") }
+	if sessions.unregistered!=1 { t.Fatalf("unregister count=%d, want 1",sessions.unregistered) }
+	select { case <-sessions.ctx.Done(): default: t.Fatal("session context not cancelled during unregister") }
+}
+
+func TestStreamInterceptorFailsClosedWhenSessionRegistrationFails(t *testing.T) {
+	ctx,record:=fixture(t)
+	broken:=sessionRegistrarFunc(func(context.Context,string,string)(context.Context,func(),error){return nil,nil,context.DeadlineExceeded})
+	called:=false
+	err:=StreamServerInterceptorWithSessions(&fakeResolver{record:record},broken)(nil,&testServerStream{ctx:ctx},nil,func(any,grpc.ServerStream)error{called=true;return nil})
+	if status.Code(err)!=codes.Unavailable { t.Fatalf("got %v, want Unavailable",err) }
+	if called { t.Fatal("handler ran despite failed session registration") }
+}
+type sessionRegistrarFunc func(context.Context,string,string)(context.Context,func(),error)
+func (f sessionRegistrarFunc) Register(ctx context.Context,nodeID,serial string)(context.Context,func(),error){return f(ctx,nodeID,serial)}
+
+type changingResolver struct { first,second NodeRecord; calls int }
+func (r *changingResolver) AuthorizeCertificate(_ context.Context,nodeID,serial,fp string)(NodeRecord,error){
+	r.calls++
+	if r.calls==1 { return r.first,nil }
+	return r.second,nil
+}
+func TestStreamInterceptorRechecksAuthorizationAfterRegistration(t *testing.T){
+	ctx,record:=fixture(t)
+	revoked:=record
+	revoked.State=NodeStateRevoked
+	resolver:=&changingResolver{first:record,second:revoked}
+	sessions:=&recordingSessions{}
+	called:=false
+	err:=StreamServerInterceptorWithSessions(resolver,sessions)(nil,&testServerStream{ctx:ctx},nil,func(any,grpc.ServerStream)error{called=true;return nil})
+	if status.Code(err)!=codes.Unauthenticated {t.Fatalf("got %v, want Unauthenticated",err)}
+	if called {t.Fatal("handler ran after authorization changed")}
+	if sessions.unregistered!=1 {t.Fatalf("session cleanup count=%d, want 1",sessions.unregistered)}
+	if resolver.calls!=2 {t.Fatalf("authorization lookups=%d, want 2",resolver.calls)}
+}
