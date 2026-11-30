@@ -25,6 +25,12 @@ The node generates and retains its new private key locally. This service accepts
 
 All lifecycle transitions use row locks and serializable transactions; invalid transitions and missing rows fail closed. Revocation reasons are bounded and recorded in audit details.
 
+## Revocation event propagation — INIT-008.6
+
+Lifecycle transitions now append a durable outbox event in the same PostgreSQL transaction as the state change and audit record. A rollback therefore cannot leave an event for a state change that did not commit. Events use a transactionally allocated global sequence so rollback does not create false cursor gaps.
+
+See control-plane/noderevocation for the leased at-least-once dispatcher, persistent fail-closed consumer cursor and local stream-cancellation registry. Event publication is asynchronous; the database transition is committed before publication, so deployment must run a supervised dispatcher and monitor outbox age/backlog.
+
 ## Operational boundary and known gaps
 
 - These methods are service-layer functions, not HTTP/gRPC endpoints. Authentication, administrator authorization, RBAC, rate limiting and request schema validation must be supplied by a future API adapter.
