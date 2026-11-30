@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/metadata"
 )
 
 type fakeResolver struct { record NodeRecord; err error; calls int }
@@ -91,8 +92,38 @@ func TestRequireMatchingNodeID(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 }
 
-func TestTLSConfigRequiresDedicatedRoots(t *testing.T) {
-	if _, err := TLSConfig(tls.Certificate{}, x509.NewCertPool()); err == nil { t.Fatal("expected missing server certificate rejection") }
-	cert, _ := ecdsa.GenerateKey(elliptic.P256(),rand.Reader)
-	_ = cert
+type testServerStream struct { ctx context.Context }
+func (s *testServerStream) SetHeader(metadata.MD) error { return nil }
+func (s *testServerStream) SendHeader(metadata.MD) error { return nil }
+func (s *testServerStream) SetTrailer(metadata.MD) {}
+func (s *testServerStream) Context() context.Context { return s.ctx }
+func (s *testServerStream) SendMsg(any) error { return nil }
+func (s *testServerStream) RecvMsg(any) error { return nil }
+
+func TestStreamInterceptorBindsPrincipal(t *testing.T) {
+	ctx, record := fixture(t)
+	resolver := &fakeResolver{record:record}
+	stream := &testServerStream{ctx:ctx}
+	err := StreamServerInterceptor(resolver)(nil, stream, &grpc.StreamServerInfo{FullMethod:"/nova.node.v1.NodeControl/Connect"}, func(_ any, wrapped grpc.ServerStream) error {
+		p, ok := PrincipalFromContext(wrapped.Context())
+		if !ok || p.NodeID != record.NodeID || p.OrganizationID != record.OrganizationID { t.Fatalf("unexpected stream principal: %+v, %v",p,ok) }
+		return nil
+	})
+	if err != nil { t.Fatal(err) }
+}
+
+func TestTLSConfigRequiresDedicatedRootsAndTLS13(t *testing.T) {
+	ctx, _ := fixture(t)
+	p, _ := peer.FromContext(ctx)
+	state := p.AuthInfo.(credentials.TLSInfo).State
+	roots := x509.NewCertPool()
+	roots.AddCert(state.PeerCertificates[1])
+	key, err := ecdsa.GenerateKey(elliptic.P256(),rand.Reader)
+	if err != nil { t.Fatal(err) }
+	serverCert := tls.Certificate{Certificate:[][]byte{[]byte("test-der")},PrivateKey:key}
+	if _, err := TLSConfig(serverCert,x509.NewCertPool()); err == nil { t.Fatal("expected empty node CA trust pool rejection") }
+	cfg, err := TLSConfig(serverCert,roots)
+	if err != nil { t.Fatal(err) }
+	if cfg.MinVersion != tls.VersionTLS13 || cfg.MaxVersion != tls.VersionTLS13 || cfg.ClientAuth != tls.RequireAndVerifyClientCert { t.Fatalf("unexpected TLS policy: %+v",cfg) }
+	if len(cfg.NextProtos)!=1 || cfg.NextProtos[0]!="h2" { t.Fatalf("unexpected ALPN: %v",cfg.NextProtos) }
 }
