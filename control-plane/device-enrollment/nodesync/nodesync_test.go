@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/colinqd/NOVA/control-plane/device-enrollment/service"
 )
 
 type fakeStore struct {
