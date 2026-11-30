@@ -112,7 +112,6 @@ RETURNING request_count
 	return count <= limit.MaxRequests, nil
 }
 
-
 const maxCleanupBatchSize = 10000
 
 // CleanupExpired removes at most batchSize expired buckets using database time.
