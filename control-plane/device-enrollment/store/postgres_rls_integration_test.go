@@ -71,9 +71,13 @@ func TestPostgresStoreUsesTenantRLSContext(t *testing.T) {
 	if _, err := apiStore.GetChallenge(ctx, principal, challenge.ID); err != nil {
 		t.Fatalf("owner challenge read failed: %v", err)
 	}
-	if err := apiStore.ConsumeAndEnqueue(ctx, challenge.ID, principal, challenge.SPKIHash, challenge.CSRHash, newTestID(t)); err != nil {
+	jobID := newTestID(t)
+	if err := apiStore.ConsumeAndEnqueue(ctx, challenge.ID, principal, challenge.SPKIHash, challenge.CSRHash, jobID); err != nil {
 		t.Fatalf("tenant-scoped challenge consume failed: %v", err)
 	}
+	defer func() {
+		_, _ = ownerPool.Exec(context.Background(), "DELETE FROM device_certificate_issuance_jobs WHERE id = $1", uuidFromID(jobID))
+	}()
 
 	// The owner connection sees the committed outbox row, while the API role
 	// has no SELECT grant on the queue and cannot claim work.
