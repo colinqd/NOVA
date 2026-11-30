@@ -40,7 +40,7 @@ GRANT USAGE ON SCHEMA public TO nova_api, nova_authn, nova_ca_worker, nova_rate_
 
 -- AuthN resolves verified (issuer, subject) to an active NOVA user and
 -- membership before an API transaction has established tenant context.
-GRANT SELECT, UPDATE ON user_identities, users, memberships, organizations TO nova_authn_guard;
+GRANT SELECT ON user_identities, users, memberships, organizations TO nova_authn_guard;
 GRANT SELECT, INSERT ON devices, device_keys TO nova_api;
 GRANT SELECT, INSERT, UPDATE ON device_enrollment_challenges TO nova_api;
 GRANT INSERT ON device_state_events TO nova_api;
@@ -208,7 +208,7 @@ BEGIN
     AND m.organization_id = p_organization_id
     AND m.status = 'active'
     AND o.status = 'active'
-  FOR SHARE OF ui, u, m, o;
+  ;
   IF FOUND THEN
     RETURN NEXT;
   END IF;
@@ -233,11 +233,6 @@ AS $function$
 DECLARE
   matched_user_id UUID;
 BEGIN
-  IF p_organization_id IS DISTINCT FROM nullif(current_setting('nova.organization_id', true), '')::uuid
-     OR p_user_id IS DISTINCT FROM nullif(current_setting('nova.user_id', true), '')::uuid THEN
-    RETURN FALSE;
-  END IF;
-
   SELECT u.id INTO matched_user_id
   FROM public.organizations AS o
   JOIN public.memberships AS m ON m.organization_id = o.id
@@ -247,7 +242,6 @@ BEGIN
     AND o.status = 'active'
     AND m.status = 'active'
     AND u.status = 'active'
-  FOR SHARE OF o, m, u;
   RETURN matched_user_id IS NOT NULL;
 END
 $function$;
