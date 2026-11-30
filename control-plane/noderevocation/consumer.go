@@ -31,9 +31,14 @@ func (r *SQLReader) ReadAfter(ctx context.Context, after uint64, limit int) ([]E
 	return events,nil
 }
 
+type CursorStore interface {
+	Current(context.Context,string) (uint64,error)
+	Apply(context.Context,string,uint64,func()error) (bool,error)
+}
+
 type Consumer struct {
 	Reader EventReader
-	Cursor *PersistentCursor
+	Cursor CursorStore
 	Registry *SessionRegistry
 	Name string
 	BatchSize int
