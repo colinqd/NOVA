@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -86,6 +87,10 @@ func (w *Worker) RunOnce(ctx context.Context) (bool,error) {
 // otherwise re-authenticate on their normal session policy.
 func ApplyToSessions(registry *SessionRegistry, event Event, previousSerial string) int {
 	if registry==nil { return 0 }
+	if previousSerial=="" && len(event.Payload)>0 {
+		var payload struct { Serial string `json:"serial"` }
+		if json.Unmarshal(event.Payload,&payload)==nil { previousSerial=payload.Serial }
+	}
 	switch event.Type {
 	case "node_suspended","node_revoked":
 		return registry.CloseNode(event.NodeID)
