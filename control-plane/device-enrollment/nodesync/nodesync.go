@@ -93,6 +93,12 @@ func (s *Service) FetchEvents(ctx context.Context, principal Principal, limit in
 		batch.OfferedThrough < batch.AfterSequence || len(batch.Events) > limit {
 		return Batch{}, ErrCursorGap
 	}
+	if batch.HasMore && batch.OfferedThrough >= batch.CurrentSequence {
+		return Batch{}, ErrCursorGap
+	}
+	if !batch.HasMore && batch.OfferedThrough < batch.CurrentSequence {
+		return Batch{}, ErrCursorGap
+	}
 	expected := batch.AfterSequence + 1
 	for _, event := range batch.Events {
 		if event.Sequence != expected {
