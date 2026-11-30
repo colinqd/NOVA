@@ -392,7 +392,11 @@ func ensureActivePrincipal(ctx context.Context, tx pgx.Tx, principal service.Pri
 	}
 	var active bool
 	err = tx.QueryRow(ctx, `
-SELECT public.nova_assert_active_principal($1, $2)
+SELECT public.nova_assert_active_principal(
+  $1, $2,
+  nullif(current_setting('nova.organization_id', true), '')::uuid,
+  nullif(current_setting('nova.user_id', true), '')::uuid
+)
 `, orgUUID, userUUID).Scan(&active)
 	if err != nil {
 		return fmt.Errorf("check active tenant principal: %w", err)
