@@ -13,7 +13,6 @@ import (
 
 	"github.com/colinqd/NOVA/control-plane/device-enrollment/nodesync"
 	"github.com/colinqd/NOVA/control-plane/device-enrollment/revocation"
-	"github.com/colinqd/NOVA/control-plane/device-enrollment/service"
 )
 
 func TestPostgresNodeRevocationSyncIntegration(t *testing.T) {
