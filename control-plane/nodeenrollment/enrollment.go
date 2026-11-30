@@ -130,7 +130,7 @@ type IssuedCertificate struct {
 // node activation and audit append in one database transaction. The signer is
 // called while the node/token rows are locked; production KMS adapters must
 // enforce their own short timeout. The node private key is never accepted.
-func (s *Service) Enroll(ctx context.Context, token, csrDER, idempotencyKey, actorID, correlationID string) (IssuedCertificate, error) {
+func (s *Service) Enroll(ctx context.Context, token string, csrDER []byte, idempotencyKey, actorID, correlationID string) (IssuedCertificate, error) {
 	if s == nil || s.db == nil { return IssuedCertificate{}, errors.New("nodeenrollment: service is not configured") }
 	if token == "" || len(csrDER) == 0 || len(csrDER) > nodeca.MaxCSRSize || idempotencyKey == "" || actorID == "" || correlationID == "" {
 		return IssuedCertificate{}, errors.New("nodeenrollment: invalid enrollment request")
