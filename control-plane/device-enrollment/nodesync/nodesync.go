@@ -5,26 +5,26 @@ package nodesync
 
 import (
 	"context"
-	"errors"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/colinqd/NOVA/control-plane/device-enrollment/service"
 )
 
 const (
-	DefaultMaxPageSize = 100
+	DefaultMaxPageSize  = 100
 	MaxPageSize         = 500
 	DefaultFreshnessAge = 5 * time.Minute
 )
 
 var (
-	ErrInvalidRequest  = errors.New("invalid node synchronization request")
+	ErrInvalidRequest   = errors.New("invalid node synchronization request")
 	ErrNodeUnauthorized = errors.New("node is not authorized for this organization")
-	ErrCursorGap       = errors.New("node revocation cursor gap detected")
-	ErrCursorAhead     = errors.New("node revocation cursor is ahead of the event stream")
+	ErrCursorGap        = errors.New("node revocation cursor gap detected")
+	ErrCursorAhead      = errors.New("node revocation cursor is ahead of the event stream")
 	ErrCursorRegression = errors.New("node acknowledgement would regress its cursor")
-	ErrAckNotOffered   = errors.New("node cannot acknowledge events that were not offered")
+	ErrAckNotOffered    = errors.New("node cannot acknowledge events that were not offered")
 )
 
 type Principal struct {
@@ -44,9 +44,9 @@ type Event struct {
 }
 
 type Batch struct {
-	AfterSequence  int64
+	AfterSequence   int64
 	CurrentSequence int64
-	OfferedThrough int64
+	OfferedThrough  int64
 	HasMore        bool
 	Stale          bool
 	LastAppliedAt  *time.Time
