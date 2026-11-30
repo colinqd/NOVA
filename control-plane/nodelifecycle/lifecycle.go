@@ -308,6 +308,7 @@ func (s *Service) transitionNode(ctx context.Context, nodeID, from, to, actorID,
 
 type executor interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 func updateNodeState(ctx context.Context, tx executor, nodeID, from, to string) error {
 	res, err := tx.ExecContext(ctx, `UPDATE nova_control.nodes SET state=$3, updated_at=CURRENT_TIMESTAMP,
